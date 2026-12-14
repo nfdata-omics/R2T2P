@@ -13,6 +13,12 @@ export_plots: false
 
 disable_version_detection: true
 
+# Match the final Samtools sample labels to STAR while retaining the assay suffix.
+extra_fn_clean_exts:
+  - type: regex
+    pattern: '\.final_alignment\.(stats|flagstat|idxstats)$'
+    module: [samtools_final_rna, samtools_final_ribo]
+
 # Run only these modules
 run_modules:
   - custom_content
@@ -23,25 +29,29 @@ run_modules:
 
 module_order:
   - star:
-      anchor: "star_firstpass"
-      name: "STAR (first pass)"
+      anchor: "star_final_rna"
+      name: "STAR - Final RNA-seq alignment"
       path_filters:
-        - "*.first_pass.Log.final.out"
+        - "*_RNA.Log.final.out"
   - samtools:
-      anchor: "samtools_firstpass"
-      name: "Samtools (first pass)"
+      anchor: "samtools_final_rna"
+      name: "Samtools - Final RNA-seq alignment"
       path_filters:
-        - "*.first_pass.*"
+        - "*_RNA.final_alignment.stats"
+        - "*_RNA.final_alignment.flagstat"
+        - "*_RNA.final_alignment.idxstats"
   - star:
-      anchor: "star_secondpass"
-      name: "STAR (second pass)"
+      anchor: "star_final_ribo"
+      name: "STAR - Final Ribo-seq alignment"
       path_filters:
-        - "*.second_pass.Log.final.out"
+        - "*_Ribo.Log.final.out"
   - samtools:
-      anchor: "samtools_secondpass"
-      name: "Samtools (second pass)"
+      anchor: "samtools_final_ribo"
+      name: "Samtools - Final Ribo-seq alignment"
       path_filters:
-        - "*.second_pass.*"
+        - "*_Ribo.final_alignment.stats"
+        - "*_Ribo.final_alignment.flagstat"
+        - "*_Ribo.final_alignment.idxstats"
   - gffcompare:
       anchor: "gffcompare_user_provided"
       name: "GffCompare - user annotation vs de novo GTF"
