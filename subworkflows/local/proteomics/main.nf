@@ -103,7 +103,7 @@ workflow PROTEOMICS {
     ch_proteomics_control_label = params.proteomics_control_label ? channel.value(params.proteomics_control_label) : channel.empty()
 
     DIFF_PROTEOMICS (
-        FRAGPIPE.out.fragpipe_results.join(FRAGPIPE.out.tmt_annotation_files),
+        FRAGPIPE.out.fragpipe_results,
         ch_manifest,
         ch_bsgenome,
         ch_gtf_Rannot,

@@ -177,8 +177,8 @@ For academic use, the external tools can be downloaded from their official sourc
 - diaTracer: <https://diatracer.nesvilab.org/>
 - DIA-NN: <https://github.com/vdemichev/DiaNN>
 
-To enable the Protein module, provide the FragPipe manifest, the FragPipe workflow file, the required annotation
-file, and the local folders containing the external tools:
+To enable the Protein module, provide the FragPipe manifest, the FragPipe workflow file, and the local folders
+containing the external tools. For DDA TMT, also provide the TMT annotation file as shown below.
 
 ```bash
 nextflow run nfdata-omics/r2t2p \
@@ -217,9 +217,9 @@ Use paths that are accessible from the machine or cluster where Nextflow is runn
 
 ### FragPipe annotation file
 
-The `--fragpipe_TMT_annotation` parameter is currently required whenever `--fragpipe_manifest` is supplied. For TMT
-workflows, provide the channel annotation file expected by FragPipe/TMT-Integrator. The file should contain two
-whitespace-delimited columns: the TMT channel and the sample label assigned to that channel.
+For DDA TMT, set `--fragpipe_TMT_annotation` to the channel annotation file expected by FragPipe/TMT-Integrator.
+The file should contain two whitespace-delimited columns: the TMT channel and the sample label assigned to
+that channel. Omit `--fragpipe_TMT_annotation` for DDA LFQ and DIA.
 
 For example:
 
@@ -239,14 +239,6 @@ for each `experiment_name` in the FragPipe manifest and appends the experiment n
 For example, if the manifest contains `exp_a`, the label `control_rep1` becomes `control_rep1_exp_a` in the
 per-experiment annotation file used by FragPipe. Because this suffix is added automatically, the labels in
 `--fragpipe_TMT_annotation` should normally be the base sample labels without the experiment suffix.
-
-For non-TMT workflows, the parameter is still required by the current pipeline validation. If the selected FragPipe
-workflow does not use a TMT annotation file, provide a small placeholder file that can be read by the pipeline, for
-example:
-
-```text title="fragpipe_TMT_annotation_placeholder.txt"
-126	NA
-```
 
 The FragPipe workflow file can be generated with FragPipe or downloaded from the FragPipe workflow collection.
 R2T2P rewrites the `database.db-path` entry in the workflow file so that FragPipe searches use the protein databases

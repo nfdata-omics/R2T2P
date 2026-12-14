@@ -91,9 +91,9 @@
                 },
                 "fragpipe_TMT_annotation": {
                     "type": "string",
-                    "description": "Path to the annotation file",
+                    "description": "Path to the DDA TMT channel annotation file",
                     "fa_icon": "fas fa-vials",
-                    "help_text": "When needed, provide the TMT annotation file with the name ending with annotation.txt."
+                    "help_text": "Provide the channel annotation file for DDA TMT workflows. Omit this parameter for DDA LFQ and DIA."
                 },
                 "fragpipe_tools_folder": {
                     "type": "string",

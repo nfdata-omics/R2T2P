@@ -15,9 +15,8 @@ process FRAGPIPE {
 
     output:
     tuple val(meta), path("*.pepindex"), emit: pepindex
-    tuple val(meta), path("*_search"),   emit: fragpipe_results
+    tuple val(meta), path("*_search"), path("*/tmt_annotation.txt", arity: '0..*'), emit: fragpipe_results
     tuple val(meta), path("*.workflow"), emit: workflow_file
-    tuple val(meta), path("*/tmt_annotation.txt"), emit: tmt_annotation_files
     path "versions.yml", emit: versions
 
     when:
