@@ -59,7 +59,7 @@ process FRAGPIPE {
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
         fragpipe: \$(\${FRAGPIPE_EXE} -h | head -n 1 | awk '{print \$2}' )
-        diann: \$(${diann_folder}/diann-linux --version |  --version | awk '(NR==2) {print \$2}' )
+        diann: \$("${diann_folder}/diann-linux" --version | awk '(NR==2) {print \$2}' )
         IonQuant: \$(java -jar ${tools_folder}/IonQuant-*/IonQuant-*.jar | head -n1 | awk -F- '{print \$2}')
         MSFragger: \$(java -jar ${tools_folder}/MSFragger-*/MSFragger-*.jar | head -n1 | awk -F- '{print \$2}')
         diaTracer: \$(java -jar ${tools_folder}/diaTracer-*/diaTracer-*.jar | head -n1 | awk -F- '{print \$2}')
@@ -73,7 +73,7 @@ process FRAGPIPE {
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
         fragpipe: \$(\${FRAGPIPE_EXE} -h | head -n 1 | awk '{print \$2}' )
-        diann: \$(\${diann_folder}/diann-linux --version |  --version | awk '(NR==2) {print \$2}' )
+        diann: \$("${diann_folder}/diann-linux" --version | awk '(NR==2) {print \$2}' )
         IonQuant: \$(java -jar ${tools_folder}/IonQuant-*.jar | head -n1 | awk -F- '{print \$2}')
         MSFragger: \$(java -jar ${tools_folder}/MSFragger-*.jar | head -n1 | awk -F- '{print \$2}')
         diaTracer: \$(java -jar ${tools_folder}/diaTracer-*.jar | head -n1 | awk -F- '{print \$2}')
