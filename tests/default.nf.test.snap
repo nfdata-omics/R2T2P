@@ -754,7 +754,6 @@
                 "14h_vs_0h_countmats.RData:md5,992e4cc231aa25ee422ee25d7814b8da",
                 "14h_vs_0h_multiDE_annotfiles.RData:md5,9e8e37c81d775b68934b28b6229fb40c",
                 "14h_vs_0h_multiDE_results_summary_GO.RData:md5,087be0ef015900a33c8830bd081ab210",
-                "14h_vs_0h_multiDE_results_summary_subgene.RData:md5,48428a329f2532fb834edc4291bbb76a",
                 "rep1_0h_RNA.Aligned.sortedByCoord.out.bam:md5,c7ea97a87138538c52a1096c93ce47cf",
                 "rep1_0h_RNA.Aligned.sortedByCoord.out.bam.bai:md5,b2605597c98e8ec5e0e51354c4ac26ed",
                 "rep1_0h_RNA.Aligned.sortedByCoord.out.bam_counts_regions:md5,e20ea3fb494d7be86ecd7e44c86308f0",

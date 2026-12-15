@@ -29,6 +29,7 @@ differential_expression/*/*_multiDE_results_RF.RData
 differential_expression/*/*_multiDE_results_summary.RData
 differential_expression/*/*_multiDE_results_summary_allgenes.RData
 differential_expression/*/*_multiDE_results_summary_bins.RData
+differential_expression/*/*_multiDE_results_summary_subgene.RData
 final_alignment/*/*.Aligned.sortedByCoord.out.bam_results_RiboseQC
 final_alignment/*/*.Aligned.sortedByCoord.out.bam_results_RiboseQC_all
 ORFquant/*/*_ORFDEX.RData
