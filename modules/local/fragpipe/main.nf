@@ -1,6 +1,6 @@
 process FRAGPIPE {
     tag "${meta.id}"
-    label 'process_medium', 'process_long', 'process_high_memory'
+    label 'process_medium', 'process_long'
 
     container "docker.io/fcyucn/fragpipe:24.0"
 

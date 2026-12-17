@@ -1,6 +1,6 @@
 process ORFDEX {
     tag "${meta.id}"
-    label 'process_single', 'process_high_memory'
+    label 'process_single', 'process_high_memory', 'process_long'
 
     container "docker.io/nfdata/riboseqc:v2.2.0-patched"
 
