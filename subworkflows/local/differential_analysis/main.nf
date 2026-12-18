@@ -5,6 +5,7 @@
 include { MULTI_DE } from '../../../modules/local/multi_de/main'
 include { GET_GO_PACKAGE } from '../../../modules/local/get_go_package/main'
 include { MARKDOWN_DIFFERENTIAL_ANALYSIS } from '../../../modules/local/rmarkdown_differential_analysis/main'
+include { MARKDOWN_RF_GO_ANALYSIS } from '../../../modules/local/rmarkdown_rf_go_analysis/main'
 
 workflow DIFFERENTIAL_ANALYSIS {
     take:
@@ -92,7 +93,7 @@ workflow DIFFERENTIAL_ANALYSIS {
     )
     ch_versions = ch_versions.mix(MULTI_DE.out.versions.first())
 
-    // Render one report once all contrast results are available.
+    // Render the reports once their contrast results are available.
     if ( params.control_label ) {
         ch_fastqs_by_library = ch_samplesheet.map { meta, fastqs ->
             tuple([meta.id, meta.assay_type], fastqs)
@@ -130,6 +131,22 @@ workflow DIFFERENTIAL_ANALYSIS {
             file("${projectDir}/bin/differential_analysis.Rmd", checkIfExists: true)
         )
         ch_versions = ch_versions.mix(MARKDOWN_DIFFERENTIAL_ANALYSIS.out.versions)
+
+        ch_rf_go_results = MULTI_DE.out.rf_go_report_results
+            .toList()
+            .filter { results -> !results.isEmpty() }
+            .map { results ->
+                def ordered = results.sort { result -> result[0].id }
+                tuple(ordered.collect { meta, _files -> meta.id }, ordered.collectMany { _meta, files -> files })
+            }
+
+        MARKDOWN_RF_GO_ANALYSIS(
+            ch_rf_go_results,
+            ch_sample_metadata,
+            params.go_package as boolean,
+            file("${projectDir}/bin/rf_go_analysis.Rmd", checkIfExists: true)
+        )
+        ch_versions = ch_versions.mix(MARKDOWN_RF_GO_ANALYSIS.out.versions)
     }
 
     emit:

@@ -210,6 +210,7 @@ The [final alignment](#final-alignment) is performed by providing the aligner _S
 
 - `RNA_Module_Transcriptome_Annotation.html`: Summary of the assembled transcriptome annotation, generated when transcript discovery produces an annotation
 - `differential_analysis.html`: Sample PCA and differential analysis results, generated when at least one contrast completes
+- `rf_go_analysis.html`: Fold-change scatterplots and Random Forest regression diagnostics for completed contrasts, with GO enrichment when `--go_package` is set
 - `Translation_module_ORFquantResults.html`: Summary of translated ORFs, generated when ORFquant produces final results
 
 ### MultiQC
