@@ -246,7 +246,9 @@ $$\mathrm{ORF\_pct\_P\_sites}_{\mathrm{ORF}} = \frac{P_{\mathrm{ORF}}}{\displays
 ```{r orfs_pct, echo=FALSE, message=FALSE, warning=FALSE, fig.width=14, fig.height=7}
 # Plot with percentage of gene translation
 d<-ggplot(dfiso,aes(x=cat_biot,y=mcols.ORFs_tx..ORF_pct_P_sites,fill=cat_biot))
-d<-d + geom_violin(scale="width",draw_quantiles=.5,adjust = 1)
+d<-d + geom_violin(scale="width",adjust = 1)
+# Draw medians independently so groups with identical percentages can render.
+d<-d + stat_summary(fun = median, geom = "crossbar", width = 0.3)
 d<-d + theme_bw()
 d<-d + facet_grid(. ~ cat_tx ,drop = T,scales = "free_x", space = "free_x")
 d<-d + xlab("")
