@@ -204,6 +204,14 @@ The [final alignment](#final-alignment) is performed by providing the aligner _S
 
 [Proteomic searches and differential analyses](#proteomic-searches-and-differential-analyses) are performed by providing experimental data and protein databases to the computational platform _FragPipe_, which combines multiple well-established tools within a single framework. Various combinations of data analysis tools and different search settings can be used, depending on the data type (DIA, DDA-LFQ, or DDA-TMT) as well as on user choices.
 
+### Analysis reports
+
+`reports/`
+
+- `RNA_Module_Transcriptome_Annotation.html`: Summary of the assembled transcriptome annotation, generated when transcript discovery produces an annotation
+- `differential_analysis.html`: Sample PCA and differential analysis results, generated when at least one contrast completes
+- `Translation_module_ORFquantResults.html`: Summary of translated ORFs, generated when ORFquant produces final results
+
 ### MultiQC
 
 <details markdown="1">
