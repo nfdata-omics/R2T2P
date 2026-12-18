@@ -1,0 +1,1303 @@
+---
+title: "R2T2P RNA and Translation modules - Report on differential transcriptomic analyses"
+author: "Claudia Merli, Roberto Albanese"
+date: "`r format(Sys.time(), '%d/%m/%Y %H:%M')`"
+params:
+  report_inputs: null
+  annotation_file: null
+output:
+  html_document:
+    number_sections: true
+    toc: true
+    toc_depth: 3
+    toc_float:
+      collapsed: false
+      smooth_scroll: true
+    anchor_sections:
+      style: icon
+      depth: 3
+    theme: lumen
+  pdf_document:
+    toc: true
+    toc_depth: '3'
+toc-title: Report contents
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+report <- jsonlite::fromJSON(params$report_inputs, simplifyVector = FALSE)
+samples <- do.call(rbind, lapply(report$samples, function(sample) {
+  data.frame(sample = sample$sample, assay_type = sample$assay_type,
+             condition = sample$condition, count_file = sample$count_file)
+}))
+
+files <- unlist(report$all_gene_results, use.names = FALSE)
+filess <- unlist(report$coding_gene_results, use.names = FALSE)
+sub_files <- unlist(report$subgene_results, use.names = FALSE)
+countmats_fls <- unlist(report$count_matrices, use.names = FALSE)
+rannot <- params$annotation_file
+```
+
+<!--ADDITIONAL CSS AESTHETICS-->
+
+```{=html}
+<style>
+
+.nav-tabs > li > a {
+  background-color: #dceef7;
+  color: #1f4e6b;
+}
+
+.nav-tabs > li.active > a {
+  background-color: #2c7fb8;
+  color: white;
+}
+
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: auto;
+}
+
+.table-scroll table {
+  width: max-content !important;
+  table-layout: auto !important;
+}
+
+.table-scroll th,
+.table-scroll td {
+  white-space: nowrap !important;
+  padding: 4px 12px !important;
+}
+
+.light-rule {
+  border: 0;
+  border-top: 1px solid rgba(0, 0, 0, 0.08);
+  margin: 1.5em 0;
+}
+
+</style>
+```
+
+::: {.alert style="background-color: #D9EDF7; border-color: #5bc0de; color: #31708F;"}
+**Report summary.** This report describes **results of differential analyses** performed by the **RNA** and <strong>[Translation]{style="color: #F57C00;"}</strong> modules of R2T2P. It is generated in all the three possible scenarios: RNA-seq only (**`RNA`**), Ribo-seq only (**`Ribo`**), or both RNA-seq and Ribo-seq (**`RNARibo`**). After providing a comprehensive list of all input FASTQ files as well as visualizations of the sample distribution in PCA space, the report focuses on results of gene-level and sub-gene-level differential analyses.
+:::
+
+```{r packages, echo=FALSE, warning=FALSE, message=FALSE}
+suppressMessages(library("reshape2"))
+suppressMessages(library("ggfortify"))
+suppressMessages(library("ggrepel"))
+suppressMessages(library("RiboseQC"))
+suppressMessages(library("GenomicRanges"))
+suppressMessages(library("ggplot2"))
+```
+
+## Input FASTQ files and sample metadata
+
+The input **FASTQ files** are listed below with the **sample name**, **assay type** and **condition** recorded by the pipeline. Assay type can be **`RNA`** or **`Ribo`**.
+
+::: {style="height: 1em;"}
+:::
+
+::: {.table-scroll style="max-height: 250px;"}
+```{r samplesheet, echo = FALSE, message = FALSE, warning = FALSE, results='asis'}
+input_fastqs <- do.call(rbind, lapply(report$samples, function(sample) {
+  data.frame(sample = sample$sample, assay_type = sample$assay_type,
+             condition = sample$condition, fastq = unlist(sample$fastq, use.names = FALSE))
+}))
+knitr::kable(input_fastqs, format = "html", table.attr = 'style="font-size: 13px; height:250px; width: 100%; color: black; border-collapse: collapse;" cellpadding="4" border="1"')
+```
+:::
+
+::: {style="height: 0.5em;"}
+:::
+
+::: {style="font-style: italic; font-size: 12px;"}
+↔ ↕ Scroll to view all rows and columns
+:::
+
+## Sample distribution in PCA space (based on exon read counts) {.unnumbered.tabset}
+
+```{r, echo=FALSE, message=FALSE, warning=FALSE}
+# Count matrices retain the original count-file basenames as column names.
+# A baseline library can occur in several contrasts.
+load_pca_counts <- function(region) {
+  counts <- list()
+  for (path in countmats_fls) {
+    matrix <- get(load(path))$uniq[[region]]
+    for (count_file in colnames(matrix)) {
+      values <- matrix[, count_file]
+      if (!is.null(counts[[count_file]]) && !identical(counts[[count_file]], values)) {
+        stop("Conflicting ", region, " counts for ", count_file)
+      }
+      counts[[count_file]] <- values
+    }
+  }
+
+  missing <- setdiff(samples$count_file, names(counts))
+  unexpected <- setdiff(names(counts), samples$count_file)
+  if (anyDuplicated(samples$count_file) || length(missing) || length(unexpected)) {
+    stop("Count matrix columns do not match pipeline libraries. Missing: ",
+         paste(missing, collapse = ", "), ". Unexpected: ", paste(unexpected, collapse = ", "),
+         ". Count-file names must be unique.")
+  }
+
+  do.call(cbind, counts[samples$count_file])
+}
+
+plot_sample_pca <- function(counts, assay_type) {
+  selected <- samples[samples$assay_type == assay_type, ]
+  if (nrow(selected) < 2L) {
+    cat("PCA requires at least two ", assay_type, " libraries.", sep = "")
+    return(invisible(NULL))
+  }
+
+  rownames(selected) <- selected$sample
+  counts <- counts[, selected$count_file, drop = FALSE]
+  colnames(counts) <- selected$sample
+  counts <- counts[complete.cases(counts) & rowSums(counts == 0) == 0, , drop = FALSE]
+  if (nrow(counts) < 2L) {
+    cat("Fewer than two features have complete, nonzero counts for all ", assay_type, " libraries.", sep = "")
+    return(invisible(NULL))
+  }
+
+  counts <- log2(counts)
+  ranked <- order(apply(counts, 1, sd), decreasing = TRUE)
+  counts <- counts[head(ranked, 1000), , drop = FALSE]
+  autoplot(prcomp(t(counts)), data = selected, colour = "condition",
+           label = TRUE, label.repel = TRUE, label.colour = "black",
+           label.size = 3, label.vjust = 0, label.hjust = 1) +
+    theme_classic() + coord_cartesian(xlim = c(-.5, .5))
+}
+
+exons_mat <- load_pca_counts("exons")
+```
+
+📂 **Input files:** `r paste(normalizePath(countmats_fls, winslash = "/", mustWork = TRUE), collapse = ",\n")`
+
+This plot shows the distribution of RNA-seq and/or Ribo-seq samples in **principal component analysis** (PCA) space, based on exon read counts. Samples are coloured by **condition**.
+
+### RNA
+
+```{r pca_ex_RNA, echo = FALSE, message = FALSE, warning = FALSE, fig.align='center', fig.width=7, fig.height=3.5, out.width="90%"}
+plot_sample_pca(exons_mat, "RNA")
+```
+
+### Ribo
+
+```{r, pca_ex_RIBO, echo = FALSE, message = FALSE, warning = FALSE, fig.align='center', fig.width=7, fig.height=3.5, out.width="90%"}
+plot_sample_pca(exons_mat, "Ribo")
+```
+
+## Sample distribution in PCA space (based on CDS read counts) {.unnumbered.tabset}
+
+📂 **Input files:** `r paste(normalizePath(countmats_fls, winslash = "/", mustWork = TRUE), collapse = ",\n")`
+
+This plot shows the distribution of RNA-seq and/or Ribo-seq samples in **principal component analysis** (PCA) space, based on exon read counts. Samples are coloured by **condition**.
+
+### RNA
+
+```{r pca_cdsRNA, echo = FALSE, message = FALSE, warning = FALSE, fig.align='center', fig.width=7, fig.height=3.5, out.width="90%"}
+cds_mat <- load_pca_counts("wholecds")
+plot_sample_pca(cds_mat, "RNA")
+```
+
+### Ribo
+
+```{r, pca_cdsRIBO, echo = FALSE, message = FALSE, warning = FALSE, fig.align='center', fig.width=7, fig.height=3.5, out.width="90%"}
+plot_sample_pca(cds_mat, "Ribo")
+```
+
+## Gene-level differential analyses
+
+### RNA
+
+```{r, echo=FALSE, message=FALSE, warning=FALSE}
+### Defining useful functions for plotting
+trans <- function(x) -log(x, 10)
+inv <- function(x) 10^(-x)
+
+
+paths <- c(files, rannot)
+```
+
+📂 **Input files:** `r paste(normalizePath(paths, winslash = "/", mustWork = TRUE), collapse = ",\n")`
+
+#### Volcano plot {.tabset}
+
+This section presents **volcano plots** summarising differential gene expression in the **RNA-seq data** for each selected comparison. Genes are positioned according to their log2 fold change and adjusted p-value, and coloured by **annotation group**.
+
+```{r, echo=FALSE, message=FALSE, warning=FALSE, fig.align='center', fig.width=14, fig.height=7, out.width="100%"}
+### Loading the Rannot
+load(rannot)
+
+### Getting a dataframe to be used as a starting point for the volcano and MA plot(s)
+novel_genes <- unique(GTF_annotation$trann$gene_id[grepl(pattern="^novel", GTF_annotation$trann$gene_biotype)])
+novel_antisense_genes <- unique(GTF_annotation$trann$gene_id[GTF_annotation$trann$gene_biotype == "novel_antisense"])
+novel_antisense_intr_genes <- unique(GTF_annotation$trann$gene_id[GTF_annotation$trann$gene_biotype == "novel_antisense_intr"])
+novel_intergenic_genes <- unique(GTF_annotation$trann$gene_id[GTF_annotation$trann$gene_biotype == "novel_intergenic"])
+list_genes<-c(novel_antisense_genes,novel_antisense_intr_genes,novel_intergenic_genes)
+list_genes<-cbind.data.frame(list_genes,c(rep("novel_antisense_genes",length(novel_antisense_genes)),
+                                          rep("novel_antisense_intr_genes",length(novel_antisense_intr_genes)),
+                                          rep("novel_intergenic_genes",length(novel_intergenic_genes))))
+colnames(list_genes)<-c("gene_id","group")
+
+#Preparing data for plotting
+
+saved_results <- list()
+
+for (file in files) {
+
+multiDE_res <- get(load(file)) #load DE
+
+condition <- names(multiDE_res$uniq)
+multiDE_res_df_all <- multiDE_res$uniq[[condition]]
+multiDE_tokeep_cols <- c("RNA_log2FC", "RNA_padj", "Ribo_log2FC", "Ribo_padj","RiboRNA_log2FC", "RiboRNA_padj")
+multiDE_res_df <- multiDE_res_df_all[,colnames(multiDE_res_df_all) %in% multiDE_tokeep_cols]
+newdf<-multiDE_res_df
+newdf$gene_id<-rownames(newdf)
+newdf<-melt(newdf)
+newdf$type<-"RNA"
+newdf$type[grepl(pattern="Ribo", newdf$variable)]<-"Ribo"
+newdf$type[grepl(pattern="RiboRNA", newdf$variable)] <-"RiboRNA"
+newdf$condition <- condition
+newdf$group<-list_genes$group[match(newdf$gene_id,list_genes$gene_id)]
+newdf$fcpv<-"log2FC"
+newdf$fcpv[!grepl(newdf$variable,pattern="log2FC")]<-"padj"
+fcpval<-cbind(newdf$value[grepl(newdf$variable,pattern="log2FC")],newdf$value[!grepl(newdf$variable,pattern="log2FC")])
+newdf<-newdf[newdf$fcpv=="log2FC",]
+newdf$log2FC<-fcpval[,1]
+newdf$padj<-fcpval[,2]
+newdf$variable<-NULL
+newdf$value<-NULL
+newdf$fcpv<-NULL
+newdf$group[is.na(newdf$group)]<-"other"
+newdf$gene_biotype<-GTF_annotation$trann$gene_biotype[match(newdf$gene_id,GTF_annotation$trann$gene_id)]
+newdf$gene_overlapping_noDE <- multiDE_res_df_all$gene_overlapping_noDE[match(newdf$gene_id, multiDE_res_df_all$gene_id)]
+
+dfok<-newdf
+dfok<-dfok[!dfok$gene_overlapping_noDE,]
+dfok<-dfok[dfok$gene_biotype!="artifact",]
+dfok<-dfok[dfok$type!="RiboRNA",]
+dfok$type <- factor(dfok$type, levels=c("RNA", "Ribo"))
+
+dfok$gene_class <- "Annotated"
+dfok$gene_class[grepl(pattern="^R1", dfok$gene_id)] <- "R1"
+dfok$gene_class[grepl(pattern="^R2", dfok$gene_id)] <- "R2"
+dfok$gene_class[grepl(pattern="^R1R2", dfok$gene_id)] <- "R1R2"
+dfok$gene_class <- factor(dfok$gene_class, levels=c("Annotated", "R1", "R2", "R1R2"))
+
+dfok_volc <- dfok[!is.na(dfok$log2FC) & !is.na(dfok$padj) & dfok$padj < 0.05 & dfok$log2FC != 0,]
+dfok_volc$padj[dfok_volc$padj<1e-100] <- 1e-100
+
+dfok_volc$group[dfok_volc$group == "novel_antisense_genes"] <- "Novel antisense genes"
+dfok_volc$group[dfok_volc$group == "novel_antisense_intr_genes"] <- "Novel antisense intronic genes"
+dfok_volc$group[dfok_volc$group == "novel_intergenic_genes"] <- "Novel intergenic genes"
+dfok_volc$group[dfok_volc$group == "other"] <- "Other genes"
+
+dfok_volc$group <- factor(dfok_volc$group, levels=c("Novel antisense genes",
+                                                    "Novel antisense intronic genes",
+                                                    "Novel intergenic genes",
+                                                    "Other genes"))
+
+### Storing the comparison
+comparison <- gsub(unique(multiDE_res_df_all$experiment), pattern="_", replacement=" ")
+
+saved_results[[basename(file)]] <- list(
+  dfok_volc = dfok_volc,
+  multiDE_res_df_all = multiDE_res_df_all,
+  comparison = comparison
+)
+}
+```
+
+```{r rna-volcano, results='asis', echo=FALSE, message=FALSE, warning=FALSE, fig.align='center', fig.width=14, fig.height=7, out.width="100%"}
+
+for (i in seq_along(saved_results)) {
+
+  id <- names(saved_results)[i]
+
+  dfok_volc <- saved_results[[i]]$dfok_volc
+  multiDE_res_df_all <- saved_results[[i]]$multiDE_res_df_all
+  comparison <- saved_results[[i]]$comparison
+
+  cat("\n##### ", id, "{.unnumbered}\n\n", sep = "")
+
+  ### RNA - Volcano plot
+  if (table(dfok_volc$type)[["RNA"]] > 0){
+    dfok_volc_rna <- dfok_volc[dfok_volc$type == "RNA",]
+
+    volc_rna <-ggplot(dfok_volc_rna,aes(x=log2FC,y=-log10(padj),color=gene_class)) +
+      geom_point(alpha=0.5, size=3) +
+      theme_bw() +
+      theme(axis.text.x = element_text(size=20),
+            axis.text.y = element_text(size=20),
+            legend.text = element_text(size=20),
+            axis.title.x = element_text(size=20),
+            axis.title.y = element_text(size=20),
+            legend.title = element_text(size=20),
+            strip.text.x = element_text(size=10)) +
+      labs(x=paste0("RNA-seq log2FC (", comparison, ")"),
+           y=expression(-log[10](adjusted~p-value)),
+           color="Gene group") +
+      scale_color_manual(values = c("Annotated" = "grey", "R1" = "red", "R2" = "red3", "R1R2" = "darkred"), breaks = c("Annotated", "R1", "R2", "R1R2"), drop = TRUE) +
+      guides(colour = guide_legend(override.aes = list(size=7)))
+
+    print(volc_rna)
+  }
+
+  cat("\n\n")
+}
+```
+
+<hr class="light-rule">
+
+#### MA plot {.tabset}
+
+This section presents **MA plots** summarising differential gene expression in the the **RNA-seq data** for each selected comparison. Genes are positioned according to their mean expression and log2 fold change, coloured by **annotation group** and scaled by adjusted p-value.
+
+```{r rna-MA, results='asis', echo=FALSE, message=FALSE, warning=FALSE, fig.align='center', fig.width=14, fig.height=7, out.width="100%"}
+
+### RNA - MA plot
+
+for (i in seq_along(saved_results)) {
+
+  id <- names(saved_results)[i]
+
+  dfok_volc <- saved_results[[i]]$dfok_volc
+  multiDE_res_df_all <- saved_results[[i]]$multiDE_res_df_all
+  comparison <- saved_results[[i]]$comparison
+
+  cat("\n##### ", id, "{.unnumbered}\n\n", sep = "")
+
+  if (table(dfok_volc$type)[["RNA"]] > 0){
+    dfok_ma_rna <- dfok_volc_rna
+    dfok_ma_rna$AvgExp <- multiDE_res_df_all$RNA_baseMean[match(dfok_ma_rna$gene_id, multiDE_res_df_all$gene_id)]
+    ma_rna <- ggplot(dfok_ma_rna, aes(x=AvgExp, y=log2FC, color=gene_class, size=padj)) +
+      geom_point()+
+      theme_bw(base_size = 16) + # change theme
+      labs(x="Mean expression", y=paste0("RNA-seq log2FC (", comparison, ")"), color="Gene class") +
+      scale_color_manual(values=alpha(c("Annotated" = "grey", "R1" = "red", "R2" = "red3", "R1R2" = "darkred"), .5), breaks = c("Annotated", "R1", "R2", "R1R2"), drop = TRUE) +
+      scale_size_continuous("Adj. p-value",trans = scales::trans_new(name = "test",transform = trans,inverse = inv, domain = c(1e-100, Inf)), breaks = c(10e-21,10e-11,10e-5,10e-3), labels=format(c(10e-21,10e-11,10e-5,10e-3), scientific=T)) +
+      theme(axis.title.x = element_text(size=22),axis.text.x = element_text(vjust=0.5, size=18)) +
+      theme(axis.title.y = element_text(size=24),axis.text.y = element_text(vjust=0.5, size=18)) +
+      theme(legend.text=element_text(size=18), legend.title=element_text(size=18)) +
+      guides(colour = guide_legend(override.aes = list(size=7))) +
+      scale_x_log10()
+
+    print(ma_rna)
+  }
+
+  cat("\n\n")
+}
+```
+
+<hr class="light-rule">
+
+::: {style="height: 1em;"}
+:::
+
+#### Top 50 up-regulated and down-regulated genes {.tabset}
+
+Entries are ordered by adjusted p-value and, for entries with identical adjusted p-values, by log2FC.
+
+```{r setup-table-files, echo=FALSE}
+
+columns_of_interest_rna <- c(
+  "gene_id",
+  "gene_name",
+  "biotype",
+  "experiment",
+  "gene_biotype",
+  "TPM_RNA",
+  "RNA_log2FC",
+  "RNA_padj"
+  )
+
+columns_of_interest_ribo <- c(
+    "gene_id",
+    "gene_name",
+    "biotype",
+    "experiment",
+    "gene_biotype",
+    "TPM_Ribo",
+    "Ribo_log2FC",
+    "Ribo_padj")
+
+columns_of_interest_rnaribo <- c(
+  "gene_id",
+  "gene_name",
+  "biotype",
+  "experiment",
+  "gene_biotype",
+  "TPM_RNA",
+  "TPM_Ribo",
+  "RiboRNA_log2FC",
+  "RiboRNA_padj"
+)
+
+get_de_data <- function(file) {
+  file_data <- new.env()
+  load(file, envir = file_data)
+
+  file_data$list_dfs_all$uniq[[1]]
+}
+```
+
+```{r rna-tables, echo=FALSE, results='asis'}
+
+for (file in files) {
+
+  de_current <- get_de_data(file) #load DE
+  if (!all(c("RNA_log2FC", "RNA_padj") %in% names(de_current))) {
+    cat("\nRNA differential expression is unavailable for ", basename(file), ".\n\n", sep = "")
+    next
+  }
+
+  ######UP-REGULATION######
+
+  up_rna <- subset(de_current,
+                !is.na(RNA_log2FC) &
+                RNA_log2FC > 0 &
+                !is.na(RNA_padj) &
+                RNA_padj < 0.05) #log2FC is > 0 (up) and RNA_padj is significant
+
+  sorting_vector <- order(up_rna$RNA_padj, -up_rna$RNA_log2FC, na.last = TRUE) #sort by padj and then greater fold change
+  top_up50_rna <- up_rna[sorting_vector,] #keep only significant
+  a_up50 <- head(top_up50_rna, 50) #keep top 50 significant
+
+
+
+  a_up50_display <- a_up50[, intersect(columns_of_interest_rna, names(a_up50)), drop = FALSE]
+
+  rownames(a_up50_display) <- NULL
+  a_up50_display$RNA_padj <- formatC(a_up50_display$RNA_padj, format = "e", digits = 3) #force all 0s to show as scientific notation
+
+  ######DOWN-REGULATION######
+
+  down_rna <- subset(de_current,
+                     !is.na(RNA_log2FC) &
+                       RNA_log2FC < 0 &
+                       !is.na(RNA_padj) &
+                       RNA_padj < 0.05) #log2FC is < 0 (down) and RNA_padj is significant
+  top_down50_rna <- down_rna[order(down_rna$RNA_padj, down_rna$RNA_log2FC, na.last = TRUE),] #order by most significant and then greater fold change
+
+  a_down50 <- head(top_down50_rna, 50) #keep top 50 significant
+  a_down50_display <- a_down50[, intersect(columns_of_interest_rna, names(a_down50)), drop = FALSE]
+
+  rownames(a_down50_display) <- NULL
+  a_down50_display$RNA_padj <- formatC(a_down50_display$RNA_padj, format = "e", digits = 3) #force all 0s to show as scientific notation in the final table
+
+  ######TABLES######
+
+  # One nested tab per file
+  cat("\n##### ", tools::file_path_sans_ext(basename(file)), "{.tabset .unnumbered}\n\n", sep = "")
+
+  ###UP###
+
+  cat("\n###### ", "RNA up-regulated ", "{.unnumbered}\n\n", sep = "")
+  cat('<div class="table-scroll" style="max-height:400px;">\n')
+  cat(knitr::kable(
+    a_up50_display,
+    format = "html",
+    table.attr = 'style="font-size:13px; width:100%; color:black; border-collapse:collapse;" cellpadding="4" border="1"'))
+  cat("\n</div>\n\n")
+  cat('<div style="height: 0.5em;"></div>\n\n')
+  cat('<div style="font-style:italic; font-size:12px;">↔ ↕ Scroll to view all rows and columns</div>\n\n')
+
+  ###DOWN###
+
+  cat("\n###### ", "RNA down-regulated ", "{.unnumbered}\n\n", sep = "")
+  cat('<div class="table-scroll" style="max-height:400px;">\n')
+  cat(knitr::kable(
+    a_down50_display,
+    format = "html",
+    table.attr = 'style="font-size:13px; width:100%; color:black; border-collapse:collapse;" cellpadding="4" border="1"'
+  ))
+  cat("\n</div>\n\n")
+  cat('<div style="height: 0.5em;"></div>\n\n')
+  cat('<div style="font-style:italic; font-size:12px;">↔ ↕ Scroll to view all rows and columns</div>\n\n')
+}
+```
+
+<hr class="light-rule">
+::: {style="height: 1em;"}
+:::
+
+### Ribo
+
+📂 **Input files:** `r paste(normalizePath(paths, winslash = "/", mustWork = TRUE), collapse = ",\n")`
+
+#### Volcano plot {.tabset}
+
+This section presents **volcano plots** summarising differential gene expression in the **Ribo-seq data** for each selected comparison. Genes are positioned according to their log2 fold change and adjusted p-value, and coloured by **annotation group**.
+
+```{r volcano-ribo, echo=FALSE, fig.align='center', fig.width=14, fig.height=7, out.width="100%", results='asis', warning=FALSE, message=FALSE}
+### Ribo - Volcano plot
+
+for (i in seq_along(saved_results)) {
+
+  id <- names(saved_results)[i]
+
+  dfok_volc <- saved_results[[i]]$dfok_volc
+  multiDE_res_df_all <- saved_results[[i]]$multiDE_res_df_all
+  comparison <- saved_results[[i]]$comparison
+
+  cat("\n##### ", id, "{.unnumbered}\n\n", sep = "")
+
+if (table(dfok_volc$type)[["Ribo"]] > 0){
+  dfok_volc_ribo <- dfok_volc[dfok_volc$type == "Ribo",]
+  volc_ribo <-ggplot(dfok_volc_ribo,aes(x=log2FC,y=-log10(padj),color=gene_class)) +
+    geom_point(alpha=0.5, size=3) +
+    theme_bw() +
+    theme(axis.text.x = element_text(size=20),
+          axis.text.y = element_text(size=20),
+          legend.text = element_text(size=20),
+          axis.title.x = element_text(size=20),
+          axis.title.y = element_text(size=20),
+          legend.title = element_text(size=20),
+          strip.text.x = element_text(size=10)) +
+    labs(x=paste0("Ribo-seq log2FC (", comparison, ")"),
+         y=expression(-log[10](adjusted~p-value)),
+         color="Gene group") +
+    scale_color_manual(values = c("Annotated" = "grey", "R1" = "red", "R2" = "red3", "R1R2" = "darkred"), breaks = c("Annotated", "R1", "R2", "R1R2"), drop = TRUE) +
+    guides(colour = guide_legend(override.aes = list(size=7)))
+
+  print(volc_ribo)
+
+  }
+  cat("\n\n")
+}
+```
+
+<hr class="light-rule">
+
+#### MA plot {.tabset}
+
+This section presents **MA plots** summarising differential gene expression in the the **Ribo-seq data** for each selected comparison. Genes are positioned according to their mean expression and log2 fold change, coloured by **annotation group** and scaled by adjusted p-value.
+
+```{r MA-ribo, echo=FALSE, fig.align='center', fig.width=14, fig.height=7, out.width="100%", results='asis', warning=FALSE, message=FALSE}
+### Ribo - MA plot
+
+for (i in seq_along(saved_results)) {
+
+  id <- names(saved_results)[i]
+
+  dfok_volc <- saved_results[[i]]$dfok_volc
+  multiDE_res_df_all <- saved_results[[i]]$multiDE_res_df_all
+  comparison <- saved_results[[i]]$comparison
+
+  cat("\n##### ", id, "{.unnumbered}\n\n", sep = "")
+
+if (table(dfok_volc$type)[["Ribo"]] > 0){
+  dfok_ma_ribo <- dfok_volc_ribo
+  dfok_ma_ribo$AvgExp <- multiDE_res_df_all$Ribo_baseMean[match(dfok_ma_ribo$gene_id, multiDE_res_df_all$gene_id)]
+
+  ma_ribo <- ggplot(dfok_ma_ribo, aes(x=AvgExp, y=log2FC, color=gene_class, size=padj)) +
+    geom_point()+
+    theme_bw(base_size = 16) + # change theme
+    labs(x="Mean expression", y=paste0("Ribo-seq log2FC (", comparison, ")"), color="Gene class") +
+    scale_color_manual(values=alpha(c("Annotated" = "grey", "R1" = "red", "R2" = "red3", "R1R2" = "darkred"), .5), breaks = c("Annotated", "R1", "R2", "R1R2"), drop = TRUE) +
+    scale_size_continuous("Adj. p-value",trans = scales::trans_new(name = "test",transform = trans,inverse = inv, domain = c(1e-100, Inf)), breaks = c(10e-21,10e-11,10e-5,10e-3), labels=format(c(10e-21,10e-11,10e-5,10e-3), scientific=T)) +
+    theme(axis.title.x = element_text(size=22),axis.text.x = element_text(vjust=0.5, size=18)) +
+    theme(axis.title.y = element_text(size=24),axis.text.y = element_text(vjust=0.5, size=18)) +
+    theme(legend.text=element_text(size=18), legend.title=element_text(size=18)) +
+    guides(colour = guide_legend(override.aes = list(size=7))) +
+    scale_x_log10()
+
+  print(ma_ribo)
+}
+
+  cat("\n\n")
+}
+```
+
+<hr class="light-rule">
+
+#### Top 50 up-regulated and down-regulated genes {.tabset}
+
+Entries are ordered by adjusted p-value and, for entries with identical adjusted p-values, by log2FC.
+
+```{r ribo-tables, echo=FALSE, results='asis'}
+
+for (file in files) {
+
+  de_current <- get_de_data(file) #load DE
+  if (!all(c("Ribo_log2FC", "Ribo_padj") %in% names(de_current))) {
+    cat("\nRibo differential expression is unavailable for ", basename(file), ".\n\n", sep = "")
+    next
+  }
+
+  ######UP-REGULATION######
+
+  up_ribo <- subset(de_current,
+                       !is.na(Ribo_log2FC) &
+                       Ribo_log2FC > 0 &
+                       !is.na(Ribo_padj) &
+                       Ribo_padj < 0.05) #log2FC is > 0 (up) and Ribo_padj is significant
+
+  sorting_vector <- order(up_ribo$Ribo_padj, -up_ribo$Ribo_log2FC, na.last = TRUE) #sort by padj and then greater fold change
+  top_up50_ribo <- up_ribo[sorting_vector,] #keep only significant
+  b_up50 <- head(top_up50_ribo, 50) #keep top 50 significant
+
+  b_up50_display <- b_up50[, intersect(columns_of_interest_ribo, names(b_up50)), drop = FALSE] #prepare cols for table
+
+  #table aes
+  rownames(b_up50_display) <- NULL
+  b_up50_display$Ribo_padj <- formatC(b_up50_display$Ribo_padj, format = "e", digits = 3) #force all 0s to show as scientific notation in the final table
+
+
+  ######DOWN-REGULATION######
+
+  down_ribo <- subset(de_current,
+                       !is.na(Ribo_log2FC) &
+                        Ribo_log2FC < 0 &
+                        !is.na(Ribo_padj) &
+                        Ribo_padj < 0.05) #log2FC is < 0 (down) and Ribo_padj is significant
+
+  top_down50_ribo <- down_ribo[order(down_ribo$Ribo_padj, down_ribo$Ribo_log2FC, na.last = TRUE),] #order by most significant and then greater fold change
+
+
+  b_down50 <- head(top_down50_ribo, 50) #keep top 50 significant
+  b_down50_display <- b_down50[, intersect(columns_of_interest_ribo, names(b_down50))] #prepare cols for table
+
+  #table aes
+  rownames(b_down50_display) <- NULL
+  b_down50_display$Ribo_padj <- formatC(b_down50_display$Ribo_padj, format = "e", digits = 3) #force all 0s to show as scientific notation in the final table
+
+
+  ######TABLES######
+
+  # One nested tab per file
+  cat("\n##### ", tools::file_path_sans_ext(basename(file)), "{.tabset .unnumbered}\n\n", sep = "")
+
+  ###UP###
+
+  cat("\n###### ", "Ribo up-regulated ", "{.unnumbered}\n\n", sep = "")
+  cat('<div class="table-scroll" style="max-height:400px;">\n')
+  cat(knitr::kable(
+    b_up50_display,
+    format = "html",
+    table.attr = 'style="font-size:13px; width:100%; color:black; border-collapse:collapse;" cellpadding="4" border="1"'))
+  cat("\n</div>\n\n")
+  cat('<div style="height: 0.5em;"></div>\n\n')
+  cat('<div style="font-style:italic; font-size:12px;">↔ ↕ Scroll to view all rows and columns</div>\n\n')
+
+  ###DOWN###
+
+  cat("\n###### ", "Ribo down-regulated ", "{.unnumbered}\n\n", sep = "")
+  cat('<div class="table-scroll" style="max-height:400px;">\n')
+  cat(knitr::kable(
+    b_down50_display,
+    format = "html",
+    table.attr = 'style="font-size:13px; width:100%; color:black; border-collapse:collapse;" cellpadding="4" border="1"'
+  ))
+  cat("\n</div>\n\n")
+  cat('<div style="height: 0.5em;"></div>\n\n')
+  cat('<div style="font-style:italic; font-size:12px;">↔ ↕ Scroll to view all rows and columns</div>\n\n')
+}
+```
+
+### RNARibo
+
+📂 **Input files:** `r paste(normalizePath(files, winslash = "/", mustWork = TRUE), collapse = ",\n")`
+
+#### RNA-seq vs Ribo-seq scatterplot {.tabset}
+
+This section presents scatterplots comparing **RNA-seq** and **Ribo-seq log2 fold changes** for each selected comparison. Genes are coloured by **transcriptional and translational response class** and scaled by the adjusted interaction p-value.
+
+```{r, echo=FALSE, warning=FALSE, message=FALSE, results='asis',fig.align='center', fig.width=14, fig.height=7, out.width="100%"}
+for (file in filess) {
+
+i <- get(load(file))
+cat("\n##### ", tools::file_path_sans_ext(basename(file)), "{.unnumbered}\n\n", sep = "")
+if (!any(!is.na(i$uniq[[1]]$RiboRNA_padj))) {
+  cat("RNA–Ribo interaction results are unavailable for this comparison.\n\n")
+  next
+}
+
+rnaribo_scatt <- RiboseQC:::scatterplot_RiboRNAIntronExon(i, reads = "uniq")[[1]]
+
+print(rnaribo_scatt)
+
+cat("\n\n")
+
+}
+```
+
+<hr class="light-rule">
+
+#### Top 50 up-regulated and down-regulated genes {.tabset}
+
+Entries are ordered by adjusted p-value and, for entries with identical adjusted p-values, by log2FC.
+
+```{r rna-ribo-tables, echo=FALSE, results='asis'}
+
+for (file in files) {
+
+  de_current <- get_de_data(file) #load DE
+  if (!all(c("RiboRNA_log2FC", "RiboRNA_padj") %in% names(de_current))) {
+    cat("\nRNA–Ribo interaction results are unavailable for ", basename(file), ".\n\n", sep = "")
+    next
+  }
+
+  ######UP-REGULATION######
+
+up_rna_ribo <- subset(de_current,
+                       !is.na(RiboRNA_log2FC) &
+                       RiboRNA_log2FC > 0 &
+                       !is.na(RiboRNA_padj) &
+                       RiboRNA_padj < 0.05) #log2FC is > 0 (up) and RiboRNA_padj is significant
+
+sorting_vector <- order(up_rna_ribo$RiboRNA_padj, -up_rna_ribo$RiboRNA_log2FC, na.last = TRUE) #sort by padj and then greater fold change
+top_up50_rna_ribo <- up_rna_ribo[sorting_vector,] #keep only significant
+c_up50 <- head(top_up50_rna_ribo, 50) #keep top 50 significant
+
+c_up50_display <- c_up50[, intersect(columns_of_interest_rnaribo, names(c_up50)), drop = FALSE] #prepare cols for table
+
+#table aes
+rownames(c_up50_display) <- NULL
+c_up50_display$RiboRNA_padj <- formatC(c_up50_display$RiboRNA_padj, format = "e", digits = 3) #force all 0s to show as scientific notation in the final table
+
+
+  ######DOWN-REGULATION######
+
+down_rna_ribo <- subset(de_current,
+                       !is.na(RiboRNA_log2FC) &
+                         RiboRNA_log2FC < 0 &
+                         !is.na(RiboRNA_padj) &
+                         RiboRNA_padj < 0.05) #log2FC is < 0 (down) and RiboRNA_padj is significant
+
+top_down50_rna_ribo <- down_rna_ribo[order(down_rna_ribo$RiboRNA_padj, down_rna_ribo$RiboRNA_log2FC, na.last = TRUE),] #order by most significant and then greater fold change
+
+c_down50 <- head(top_down50_rna_ribo, 50) #keep top 50 significant
+c_down50_display <- c_down50[, intersect(columns_of_interest_rnaribo, names(c_down50))] #prepare cols for table
+
+#table aes
+rownames(c_down50_display) <- NULL
+c_down50_display$RiboRNA_padj <- formatC(c_down50_display$RiboRNA_padj, format = "e", digits = 3) #force all 0s to show as scientific notation in the final table
+
+  ######TABLES######
+
+  # One nested tab per file
+  cat("\n##### ", tools::file_path_sans_ext(basename(file)), "{.tabset .unnumbered}\n\n", sep = "")
+
+  ###UP###
+
+  cat("\n###### ", "RNARibo up-regulated ", "{.unnumbered}\n\n", sep = "")
+  cat('<div class="table-scroll" style="max-height:400px;">\n')
+  cat(knitr::kable(
+    c_up50_display,
+    format = "html",
+    table.attr = 'style="font-size:13px; width:100%; color:black; border-collapse:collapse;" cellpadding="4" border="1"'))
+  cat("\n</div>\n\n")
+  cat('<div style="height: 0.5em;"></div>\n\n')
+  cat('<div style="font-style:italic; font-size:12px;">↔ ↕ Scroll to view all rows and columns</div>\n\n')
+
+  ###DOWN###
+
+  cat("\n###### ", "RNARibo down-regulated ", "{.unnumbered}\n\n", sep = "")
+  cat('<div class="table-scroll" style="max-height:400px;">\n')
+  cat(knitr::kable(
+    c_down50_display,
+    format = "html",
+    table.attr = 'style="font-size:13px; width:100%; color:black; border-collapse:collapse;" cellpadding="4" border="1"'
+  ))
+  cat("\n</div>\n\n")
+  cat('<div style="height: 0.5em;"></div>\n\n')
+  cat('<div style="font-style:italic; font-size:12px;">↔ ↕ Scroll to view all rows and columns</div>\n\n')
+}
+```
+
+## Sub-gene-level differential analyses
+
+```{r, echo=FALSE, message=FALSE, warning=FALSE}
+sub_paths <- c(sub_files, rannot)
+```
+
+### RNA
+
+📂 **Input files:** `r paste(normalizePath(sub_paths, winslash = "/", mustWork = TRUE), collapse = ",\n")`
+
+#### Number of up-regulated and down-regulated transcript features {.tabset}
+
+This plot shows the number of **up- and down-regulated transcript features**, grouped by **feature type** (exons, introns and junctions), for each selected comparison. Down-regulated features are displayed as *negative values*.
+
+```{r bar-feats-rna, echo=FALSE, message=FALSE, warning=FALSE, results='asis'}
+
+ribo_feats_plots <- list()
+
+for (file in sub_files) {
+
+multiDE_bins<-get(load(file))
+
+### Barplots showing the numbers of RNA-seq and Ribo-seq up-regulated and down-regulated features (exonic bins, introns, and junctions)
+bins_DE<-multiDE_bins$uniq[[1]]
+
+comparison <- tools::file_path_sans_ext(basename(file))
+cat("\n\n##### ", comparison, " {.unnumbered}\n\n", sep = "")
+
+bins_DE<-bins_DE[!bins_DE$gene_overlapping_noDE]
+
+tocheck <- rev(c("cds","fiveutrs","threeutrs",
+                 "ncIsof","ncRNAs","introns"))
+mcols(bins_DE)$region<-NA
+regions <- list(reduce(unlist(GTF_annotation$cds_genes)), GTF_annotation$fiveutrs, GTF_annotation$threeutrs,
+                GTF_annotation$ncIsof, GTF_annotation$ncRNAs, GTF_annotation$introns, GTF_annotation$intergenicRegions)
+names(regions) <- c("cds","fiveutrs","threeutrs",
+                    "ncIsof","ncRNAs","introns","intergenic")
+
+  for(i in rev(names(regions))){
+    bins_DE$region[bins_DE%over%regions[[i]]]<-i
+  }
+
+mcols(bins_DE)$region[bins_DE$type=="J"]<-"junction"
+mcols(bins_DE)$novel<-sum(!grepl(mcols(bins_DE)$transcript_biotype,pattern="novel"))==0
+mcols(bins_DE)$ribo_sig<-mcols(bins_DE)$Ribo_padj<.05
+mcols(bins_DE)$ribo_sig[is.na(mcols(bins_DE)$ribo_sig)]<-F
+
+mcols(bins_DE)$rna_sig<-mcols(bins_DE)$RNA_padj<.05
+bins_DE$rna_sig[is.na(bins_DE$rna_sig)]<-F
+
+vallli<-c("fiveutrs","cds","threeutrs", "introns", "junction", "ncIsof","ncRNAs","novel_R1","novel_R2","novel_R1R2")
+
+bins_ok<-bins_DE
+
+bins_ok<-bins_ok[which(bins_ok$RNA_padj<.05 | bins_ok$Ribo_padj<.05 )]
+# I added these lines on 9th December 2026
+bins_ok$rna_de_status <- "rna_not_DE"
+bins_ok$rna_de_status[bins_ok$RNA_log2FC > 0] <- "rna_upreg"
+bins_ok$rna_de_status[bins_ok$RNA_log2FC < 0] <- "rna_downreg"
+bins_ok$ribo_de_status <- "ribo_not_DE"
+bins_ok$ribo_de_status[bins_ok$Ribo_log2FC > 0] <- "ribo_upreg"
+bins_ok$ribo_de_status[bins_ok$Ribo_log2FC < 0] <- "ribo_downreg"
+#
+bins_ok<-bins_ok[!grepl(bins_ok$gene_id,pattern="^R1|^R2"),]
+
+bins_ok$region[bins_ok$novel]<-"novel_R1R2"
+bins_ok$novel_R1<-sum(!grepl(bins_ok$tx_name,pattern="^R1."))==0
+#R2
+bins_ok$novel_R2<-sum(!grepl(bins_ok$tx_name,pattern="^R2."))==0
+
+bins_ok$region[bins_ok$novel]<-"novel_R1R2"
+bins_ok$region[bins_ok$novel & bins_ok$novel_R1]<-"novel_R1"
+bins_ok$region[bins_ok$novel & bins_ok$novel_R2]<-"novel_R2"
+bins_ok<-bins_ok[!grepl(bins_ok$gene_id,pattern="^R1|^R2"),]
+
+bins_ok_g<-bins_ok
+bins_ok_g<-mcols(bins_ok_g)[,c("gene_id","region","ribo_sig","rna_sig","novel","type", "rna_de_status", "ribo_de_status")]
+df_dex_ev<-melt(table(bins_ok_g$type, bins_ok_g$rna_de_status,bins_ok_g$ribo_sig,bins_ok_g$rna_sig))
+colnames(df_dex_ev)<-c("type", "rna_de_status", "ribo_sig","rna_sig","value")
+
+df_dex_ev<-df_dex_ev[which(df_dex_ev$ribo_sig | df_dex_ev$rna_sig),]
+df_dex_evb<-df_dex_ev[which(df_dex_ev$ribo_sig & df_dex_ev$rna_sig),]
+df_dex_ev<-df_dex_ev[-which(df_dex_ev$ribo_sig & df_dex_ev$rna_sig),]
+df_dex_ev$value<-df_dex_ev$value+rep(df_dex_evb$value,2)
+df_dex_ev$ribo_sig<-ifelse(df_dex_ev$ribo_sig,"Ribo-seq","RNA-seq")
+df_dex_ev$ribo_sig<-factor(df_dex_ev$ribo_sig,levels = c("RNA-seq","Ribo-seq"))
+df_dex_ev <- df_dex_ev[df_dex_ev$rna_de_status != "rna_not_DE",]
+df_dex_ev$value[df_dex_ev$rna_de_status == "rna_downreg"] <- - df_dex_ev$value[df_dex_ev$rna_de_status == "rna_downreg"]
+df_dex_ev$rna_de_status <- factor(df_dex_ev$rna_de_status, levels=c("rna_downreg", "rna_upreg"))
+
+df_dex_ev$type <- as.character(df_dex_ev$type)
+df_dex_ev$type[df_dex_ev$type == "E"] <- "Exons"
+df_dex_ev$type[df_dex_ev$type == "I"] <- "Introns"
+df_dex_ev$type[df_dex_ev$type == "J"] <- "Junctions"
+df_dex_ev$type <- factor(df_dex_ev$type, levels=c("Exons", "Introns", "Junctions"))
+
+###PLOT BAR RNA###
+
+gg_bar_feats_rna <- ggplot(df_dex_ev[df_dex_ev$ribo_sig == "RNA-seq",], aes(x = type , y = value,label=value,fill=rna_de_status)) +
+  scale_fill_manual(values = c("indianred", "grey")) +
+  geom_bar(stat="identity", position="stack") +
+  ylab("n differential features\n (n < 0 for downreg)") +
+  theme_bw()+
+  xlab("")+
+  theme(axis.text.x=element_text(size=16),
+        axis.text.y=element_text(size=16),
+        axis.title.y=element_text(size=16),
+        axis.title.x=element_text(size=16),
+        panel.grid.major = element_blank(),  # remove grid lines from panel
+        panel.grid.minor = element_blank(),  # remove grid lines from panel
+        strip.text=element_text(size=16),legend.position="none") +
+  geom_text(vjust=-0.1, color="black")
+
+bins_ok_g<-bins_ok
+bins_ok_g<-mcols(bins_ok_g)[,c("gene_id","region","ribo_sig","rna_sig","novel","type", "rna_de_status", "ribo_de_status")]
+df_dex_ev<-melt(table(bins_ok_g$type, bins_ok_g$ribo_de_status,bins_ok_g$ribo_sig,bins_ok_g$rna_sig))
+colnames(df_dex_ev)<-c("type", "ribo_de_status", "ribo_sig","rna_sig","value")
+
+df_dex_ev<-df_dex_ev[which(df_dex_ev$ribo_sig | df_dex_ev$rna_sig),]
+df_dex_evb<-df_dex_ev[which(df_dex_ev$ribo_sig & df_dex_ev$rna_sig),]
+df_dex_ev<-df_dex_ev[-which(df_dex_ev$ribo_sig & df_dex_ev$rna_sig),]
+df_dex_ev$value<-df_dex_ev$value+rep(df_dex_evb$value,2)
+df_dex_ev$ribo_sig<-ifelse(df_dex_ev$ribo_sig,"Ribo-seq","RNA-seq")
+df_dex_ev$ribo_sig<-factor(df_dex_ev$ribo_sig,levels = c("RNA-seq","Ribo-seq"))
+df_dex_ev <- df_dex_ev[df_dex_ev$ribo_de_status != "ribo_not_DE",]
+df_dex_ev$value[df_dex_ev$ribo_de_status == "ribo_downreg"] <- - df_dex_ev$value[df_dex_ev$ribo_de_status == "ribo_downreg"]
+df_dex_ev$ribo_de_status <- factor(df_dex_ev$ribo_de_status, levels=c("ribo_downreg", "ribo_upreg"))
+
+df_dex_ev$type <- as.character(df_dex_ev$type)
+df_dex_ev$type[df_dex_ev$type == "E"] <- "Exons"
+df_dex_ev$type[df_dex_ev$type == "I"] <- "Introns"
+df_dex_ev$type[df_dex_ev$type == "J"] <- "Junctions"
+df_dex_ev$type <- factor(df_dex_ev$type, levels=c("Exons", "Introns", "Junctions"))
+
+###PLOT BAR RIBO###
+
+gg_bar_feats_ribo <- ggplot(df_dex_ev[df_dex_ev$ribo_sig == "Ribo-seq",], aes(x = type , y = value,label=value,fill=ribo_de_status)) +
+  scale_fill_manual(values = c("indianred", "grey")) +
+  geom_bar(stat="identity", position="stack") +
+  ylab("n differential features\n (n < 0 for downreg)") +
+  theme_bw()+
+  xlab("")+
+  theme(axis.text.x=element_text(size=16),
+        axis.text.y=element_text(size=16),
+        axis.title.y=element_text(size=16),
+        axis.title.x=element_text(size=16),
+        panel.grid.major = element_blank(),  # remove grid lines from panel
+        panel.grid.minor = element_blank(),  # remove grid lines from panel
+        strip.text=element_text(size=16),legend.position="none") +
+  geom_text(vjust=-0.1, color="black")
+
+ribo_feats_plots[[comparison]] <- gg_bar_feats_ribo
+
+print(gg_bar_feats_rna)
+
+cat("\n\n")
+}
+```
+
+#### Number of regulated exonic bins {.tabset}
+
+This plot shows the **number of regulated exonic bins** grouped by **transcript region** and **annotation category**, for each selected comparison.
+
+```{r bar-ev-rna, echo=FALSE, message=FALSE, warning=FALSE, results='asis'}
+### Barplots showing the numbers of regulated exonic bins and the numbers of genes with regulated exonic bins (RNA-seq and Ribo-seq)
+
+plots <- list(
+  bar_rna_genes = list(),
+  bar_rna_bins  = list(),
+  bar_ribo_genes = list(),
+  bar_ribo_bins  = list()
+)
+
+for (file in sub_files) {
+
+multiDE_bins<-get(load(file))
+bins_DE<-multiDE_bins$uniq[[1]]
+
+comparison <- tools::file_path_sans_ext(basename(file))
+cat("\n\n##### ", comparison, " {.unnumbered}\n\n", sep = "")
+
+bins_DE<-bins_DE[!bins_DE$gene_overlapping_noDE]
+
+tocheck <- rev(c("cds","fiveutrs","threeutrs",
+                 "ncIsof","ncRNAs","introns"))
+mcols(bins_DE)$region<-NA
+regions <- list(reduce(unlist(GTF_annotation$cds_genes)), GTF_annotation$fiveutrs, GTF_annotation$threeutrs,
+                GTF_annotation$ncIsof, GTF_annotation$ncRNAs, GTF_annotation$introns, GTF_annotation$intergenicRegions)
+names(regions) <- c("cds","fiveutrs","threeutrs",
+                    "ncIsof","ncRNAs","introns","intergenic")
+
+for(i in rev(names(regions))){
+  bins_DE$region[bins_DE%over%regions[[i]]]<-i
+}
+
+mcols(bins_DE)$region[bins_DE$type=="J"]<-"junction"
+mcols(bins_DE)$novel<-sum(!grepl(mcols(bins_DE)$transcript_biotype,pattern="novel"))==0
+mcols(bins_DE)$ribo_sig<-mcols(bins_DE)$Ribo_padj<.05
+mcols(bins_DE)$ribo_sig[is.na(mcols(bins_DE)$ribo_sig)]<-F
+
+mcols(bins_DE)$rna_sig<-mcols(bins_DE)$RNA_padj<.05
+bins_DE$rna_sig[is.na(bins_DE$rna_sig)]<-F
+
+vallli<-c("fiveutrs","cds","threeutrs","ncIsof","ncRNAs","novel_R1","novel_R2","novel_R1R2")
+
+bins_ok<-bins_DE
+
+bins_ok<-bins_ok[which(bins_ok$RNA_padj<.05 | bins_ok$Ribo_padj<.05 )]
+bins_ok<-bins_ok[!grepl(bins_ok$gene_id,pattern="^R1|^R2"),]
+
+bins_ok<-bins_ok[bins_ok$type%in%c("E"),]
+bins_ok$region[bins_ok$novel]<-"novel_R1R2"
+bins_ok$novel_R1<-sum(!grepl(bins_ok$tx_name,pattern="^R1."))==0
+#R2
+bins_ok$novel_R2<-sum(!grepl(bins_ok$tx_name,pattern="^R2."))==0
+
+bins_ok$region[bins_ok$novel]<-"novel_R1R2"
+bins_ok$region[bins_ok$novel & bins_ok$novel_R1]<-"novel_R1"
+bins_ok$region[bins_ok$novel & bins_ok$novel_R2]<-"novel_R2"
+bins_ok<-bins_ok[!grepl(bins_ok$gene_id,pattern="^R1|^R2"),]
+
+bins_ok_g<-bins_ok
+bins_ok_g<-mcols(bins_ok_g)[,c("gene_id","region","ribo_sig","rna_sig","novel")]
+df_dex_ev<-melt(table(bins_ok_g$region,bins_ok_g$ribo_sig,bins_ok_g$rna_sig))
+colnames(df_dex_ev)<-c("region","ribo_sig","rna_sig","value")
+
+df_dex_ev$region<-as.character(df_dex_ev$region)
+df_dex_ev<-df_dex_ev[which(df_dex_ev$ribo_sig | df_dex_ev$rna_sig),]
+df_dex_evb<-df_dex_ev[which(df_dex_ev$ribo_sig & df_dex_ev$rna_sig),]
+df_dex_ev<-df_dex_ev[-which(df_dex_ev$ribo_sig & df_dex_ev$rna_sig),]
+df_dex_ev$value<-df_dex_ev$value+rep(df_dex_evb$value,2)
+df_dex_ev$ribo_sig<-ifelse(df_dex_ev$ribo_sig,"Ribo-seq","RNA-seq")
+df_dex_ev$ribo_sig<-factor(df_dex_ev$ribo_sig,levels = c("RNA-seq","Ribo-seq"))
+df_dex_ev$region<-factor(df_dex_ev$region,levels = vallli)
+
+#gene
+
+bins_ok_g<-bins_ok
+bins_ok_g<-mcols(bins_ok_g)[,c("gene_id","region","ribo_sig","rna_sig","novel")]
+bins_ok_g<-unique(bins_ok_g)
+
+df_dex_g_ok<-melt(table(bins_ok_g$region,bins_ok_g$ribo_sig,bins_ok_g$rna_sig))
+colnames(df_dex_g_ok)<-c("region","ribo_sig","rna_sig","value")
+
+df_dex_g_ok$region<-as.character(df_dex_g_ok$region)
+df_dex_g_ok<-df_dex_g_ok[which(df_dex_g_ok$ribo_sig | df_dex_g_ok$rna_sig),]
+df_dex_g_okb<-df_dex_g_ok[which(df_dex_g_ok$ribo_sig & df_dex_g_ok$rna_sig),]
+df_dex_g_ok<-df_dex_g_ok[-which(df_dex_g_ok$ribo_sig & df_dex_g_ok$rna_sig),]
+df_dex_g_ok$value<-df_dex_g_ok$value+rep(df_dex_g_okb$value,2)
+df_dex_g_ok$ribo_sig<-ifelse(df_dex_g_ok$ribo_sig,"Ribo-seq","RNA-seq")
+df_dex_g_ok$ribo_sig<-factor(df_dex_g_ok$ribo_sig,levels = c("RNA-seq","Ribo-seq"))
+df_dex_g_ok$region<-factor(df_dex_g_ok$region,levels = vallli)
+
+###BARPLOT GENE RNA###
+
+df_dex_g_ok_rna <- df_dex_g_ok[df_dex_g_ok$ribo_sig == "RNA-seq",]
+
+gg_bar_rna <- ggplot(df_dex_g_ok_rna, aes(x = region , y = value,label=value,fill=region)) +
+  scale_fill_manual(values = c(rep("darkgrey",5),"red1","red3","darkred")) +
+  geom_bar(stat="identity") +
+  ylab("n genes with differential exonic bin") +
+  theme_bw()+
+  xlab("")+
+  theme(axis.text.x=element_text(angle=45, hjust=1, vjust=1, size=16),
+        axis.text.y=element_text(size=16),
+        axis.title.y=element_text(size=16),
+        axis.title.x=element_text(size=16),
+        panel.grid.major = element_blank(),  # remove grid lines from panel
+        panel.grid.minor = element_blank(),  # remove grid lines from panel
+        strip.text=element_text(size=16),legend.position="none") +
+  geom_text(vjust=-.1, color="black")
+
+###BARPLOT RNA###
+
+df_dex_ev_rna <- df_dex_ev[df_dex_ev$ribo_sig == "RNA-seq",]
+
+gg_bar_ev_rna <- ggplot(df_dex_ev_rna, aes(x = region , y = value,label=value,fill=region)) +
+  scale_fill_manual(values = c(rep("darkgrey",5),"red1","red3","darkred")) +
+  geom_bar(stat="identity") +
+  ylab("n differential exonic bins") +
+  theme_bw()+
+  xlab("")+
+  theme(axis.text.x=element_text(angle=45, hjust=1, vjust=1, size=16),
+        axis.text.y=element_text(size=16),
+        axis.title.y=element_text(size=16),
+        axis.title.x=element_text(size=16),
+        panel.grid.major = element_blank(),  # remove grid lines from panel
+        panel.grid.minor = element_blank(),  # remove grid lines from panel
+        strip.text=element_text(size=16),legend.position="none") +
+  geom_text(vjust=-.1, color="black")
+
+###BARPLOT GENE RIBO###
+
+df_dex_g_ok_ribo <- df_dex_g_ok[df_dex_g_ok$ribo_sig == "Ribo-seq",]
+
+gg_bar_ribo <- ggplot(df_dex_g_ok_ribo, aes(x = region , y = value,label=value,fill=region)) +
+  scale_fill_manual(values = c(rep("darkgrey",5),"red1","red3","darkred")) +
+  geom_bar(stat="identity") +
+  ylab("n genes with differential exonic bin") +
+  theme_bw()+
+  xlab("")+
+  theme(axis.text.x=element_text(angle=45, hjust=1, vjust=1, size=16),
+        axis.text.y=element_text(size=16),
+        axis.title.y=element_text(size=16),
+        axis.title.x=element_text(size=16),
+        panel.grid.major = element_blank(),  # remove grid lines from panel
+        panel.grid.minor = element_blank(),  # remove grid lines from panel
+        strip.text=element_text(size=16),legend.position="none") +
+  geom_text(vjust=-.1, color="black")
+
+###BARPLOT RIBO###
+
+df_dex_ev_ribo <- df_dex_ev[df_dex_ev$ribo_sig == "Ribo-seq",]
+
+gg_bar_ev_ribo <- ggplot(df_dex_ev_ribo, aes(x = region , y = value,label=value,fill=region)) +
+  scale_fill_manual(values = c(rep("darkgrey",5),"red1","red3","darkred")) +
+  geom_bar(stat="identity") +
+  ylab("n differential exonic bins") +
+  theme_bw()+
+  xlab("")+
+  theme(axis.text.x=element_text(angle=45, hjust=1, vjust=1, size=16),
+        axis.text.y=element_text(size=16),
+        axis.title.y=element_text(size=16),
+        axis.title.x=element_text(size=16),
+        panel.grid.major = element_blank(),  # remove grid lines from panel
+        panel.grid.minor = element_blank(),  # remove grid lines from panel
+        strip.text=element_text(size=16),legend.position="none") +
+  geom_text(vjust=-.1, color="black")
+
+###############
+
+plots$bar_rna_genes[[comparison]] <- gg_bar_rna
+plots$bar_rna_bins[[comparison]]  <- gg_bar_ev_rna
+plots$bar_ribo_genes[[comparison]] <- gg_bar_ribo
+plots$bar_ribo_bins[[comparison]]  <- gg_bar_ev_ribo
+
+print(gg_bar_ev_rna)
+
+cat("\n\n")
+}
+```
+
+#### Number of genes with regulated exonic bins {.tabset}
+
+This plot shows the **number of genes with regulated exonic bins** grouped by **transcript region** and **annotation category**, for each selected comparison.
+
+```{r bar-rna, echo=FALSE, results='asis'}
+
+for (comparison in names(plots$bar_rna_genes)) {
+  cat("\n\n##### ", comparison, "{.unnumbered}\n\n", sep = "")
+  print(plots$bar_rna_genes[[comparison]])
+  cat("\n\n")
+}
+
+```
+
+#### Gene-level vs. sub-gene-level significance {.tabset}
+
+📂 **Input files:** `r paste(normalizePath(filess, winslash = "/", mustWork = TRUE), collapse = ",\n")`
+
+This plot compares **gene-level** and **sub-gene-level adjusted p-values** for RNA-seq, for each selected comparison. Each point represents a **gene**.
+
+```{r gdex-rna, echo=FALSE, warning=FALSE, message=FALSE, results='asis'}
+### Scatterplots with gene-level and sub-gene-level adjusted p-values (RNA-seq and Ribo-seq)
+
+# --- IMPORTANT: This file contains multiDE results about coding genes only. We are loading this file here until we solve the TPM issue.
+ribo_gdex_plots <- list()
+
+for (file in filess){
+
+multiDE_coding<-get(load(file))
+df_suja<-multiDE_coding$uniq[[1]]
+
+comparison <- tools::file_path_sans_ext(basename(file))
+cat("\n\n##### ", comparison, " {.unnumbered}\n\n", sep = "")
+
+df_suja<-df_suja[!df_suja$gene_overlapping_noDE,]
+df_suja$Ribo_DEX_padj<-apply(cbind(df_suja$binsdexRibo_E,df_suja$binsdexRibo_J),1,function(x){min(x,na.rm=T)})
+df_suja$Ribo_DEX_padj[which(df_suja$Ribo_DEX_padj==-Inf)]<-NA
+df_suja$Ribo_DEX_padj[which(df_suja$Ribo_DEX_padj==Inf)]<-NA
+
+df_suja$RNA_DEX_padj<-apply(cbind(df_suja$binsdexRNA_E,df_suja$binsdexRNA_J),1,function(x){min(x,na.rm=T)})
+df_suja$RNA_DEX_padj[which(df_suja$RNA_DEX_padj==-Inf)]<-NA
+df_suja$RNA_DEX_padj[which(df_suja$RNA_DEX_padj==Inf)]<-NA
+
+suja_dexribo<-df_suja$gene_id[which(df_suja$Ribo_DEX_padj<.05)]
+suja_dex<-df_suja$gene_id[which(df_suja$RNA_DEX_padj<.05)]
+
+df<-multiDE_coding$uniq[[1]]
+df<-df[!df$gene_overlapping_noDE,]
+
+df$Ribo_DEX_padj<-apply(cbind(df$binsdexRibo_E,df$binsdexRibo_J),1,function(x){min(x,na.rm=T)})
+df$Ribo_DEX_padj[which(df$Ribo_DEX_padj==-Inf)]<-NA
+df$Ribo_DEX_padj[which(df$Ribo_DEX_padj==Inf)]<-NA
+df$RNA_DEX_padj<-apply(cbind(df$binsdexRNA_E,df$binsdexRNA_J),1,function(x){min(x,na.rm=T)})
+df$RNA_DEX_padj[which(df$RNA_DEX_padj==-Inf)]<-NA
+df$RNA_DEX_padj[which(df$RNA_DEX_padj==Inf)]<-NA
+df$Ribo_padj[is.na(df$Ribo_padj)]<-1
+df$Ribo_DEX_padj[is.na(df$Ribo_DEX_padj)]<-1
+df$RNA_padj[is.na(df$RNA_padj)]<-1
+df$RNA_DEX_padj[is.na(df$RNA_DEX_padj)]<-1
+
+df_plot<-data.frame(df)
+
+###PLOT###
+
+gdex_rna <- ggplot(data = df_plot, aes(x=-log10(RNA_padj), y=-log10(RNA_DEX_padj), color=category)) +
+  geom_point(size=2.5, color="grey", alpha=0.7) +
+  labs(x="Adj. P-value\ngene level - RNA-seq", y="Adj. P-value\nsub-gene level - RNA-seq") +
+  scale_y_continuous(breaks = c(0,50,100,150),labels = c(1,1e-50,1e-100,1e-150))+
+  scale_x_continuous(breaks = c(0,80,160,240,300),labels = c(1,1e-80,1e-160,1e-240,1e-300)) +
+  theme_bw() +
+  theme(plot.margin = ggplot2::margin(.5, .5, .5, .5, "cm"),
+        panel.background=element_blank(),
+        axis.ticks=element_blank(),
+        axis.text.x=element_text(angle=45, hjust=1, size=15),
+        axis.text.y=element_text(size=15,angle=45),
+        axis.title=element_text(size=15),legend.text=element_text(size=15),legend.position="top")
+
+###RIBO PLOT###
+
+gdex_ribo <- ggplot(data = df_plot, aes(x=-log10(Ribo_padj), y=-log10(Ribo_DEX_padj))) +
+  geom_point(size=2.5, color="grey", alpha=0.7) +
+  labs(x="Adj. P-value\ngene level -  Ribo-seq", y="Adj. P-value\nsub-gene level - Ribo-seq") +
+  scale_y_continuous(breaks = c(0,20,40,60,80),labels = c(1,1e-20,1e-40,1e-60,1e-80))+
+  scale_x_continuous(breaks = c(0,80,160,240,300),labels = c(1,1e-80,1e-160,1e-240,1e-300))+
+  theme_bw() +
+  theme(plot.margin = ggplot2::margin(.5, .5, .5, .5, "cm"),
+        panel.background=element_blank(),
+        axis.ticks=element_blank(),
+        axis.text.x=element_text(angle=45, hjust=1, size=15),
+        axis.text.y=element_text(size=15,angle=45),
+        axis.title=element_text(size=15),legend.text=element_text(size=15),legend.position="top")
+
+ribo_gdex_plots[[comparison]] <- gdex_ribo
+
+print(gdex_rna)
+cat("\n\n")
+}
+```
+
+
+### Ribo
+
+#### Number of up-regulated and down-regulated transcript features {.tabset}
+
+This plot shows the number of **up-** and **down-regulated transcript features**, grouped by **feature type** (exons, introns and junctions), for each selected comparison. Down-regulated features are displayed as *negative values*.
+
+```{r bar-feats-ribo, echo=FALSE, results='asis'}
+for (comparison in names(ribo_feats_plots)) {
+  cat("\n\n##### ", comparison, " {.unnumbered}\n\n", sep = "")
+  print(ribo_feats_plots[[comparison]])
+  cat("\n\n")
+}
+```
+
+#### Number of regulated exonic bins {.tabset}
+
+This plot shows the **number of regulated exonic bins** grouped by **transcript region** and **annotation category**, for each selected comparison.
+
+```{r bar-ev-ribo, echo=FALSE, results='asis'}
+for (comparison in names(plots$bar_ribo_bins)) {
+  cat("\n\n##### ", comparison, "{.unnumbered}\n\n", sep = "")
+  print(plots$bar_ribo_bins[[comparison]])
+  cat("\n\n")
+}
+```
+
+#### Number of genes with regulated exonic bins {.tabset}
+
+This plot shows the **number of genes with regulated exonic bins** grouped by **transcript region** and **annotation category**, for each selected comparison.
+
+```{r bar-ribo, echo=FALSE, results='asis'}
+for (comparison in names(plots$bar_ribo_genes)) {
+  cat("\n\n##### ", comparison, "{.unnumbered}\n\n", sep = "")
+  print(plots$bar_ribo_genes[[comparison]])
+  cat("\n\n")
+}
+```
+
+#### Gene-level vs. sub-gene-level significance {.tabset}
+
+This plot compares **gene-level** and **sub-gene-level adjusted p-values** for Ribo-seq, for each selected comparison. Each point represents a **gene**.
+
+```{r gdex-ribo, echo=FALSE, warning=FALSE, message=FALSE, results='asis'}
+for (comparison in names(ribo_gdex_plots)) {
+  cat("\n\n##### ", comparison, " {.unnumbered}\n\n", sep = "")
+  print(ribo_gdex_plots[[comparison]])
+  cat("\n\n")
+}
+```

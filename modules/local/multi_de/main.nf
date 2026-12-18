@@ -13,6 +13,12 @@ process MULTI_DE {
 
     output:
     path "*.RData", emit: results
+    tuple val(meta),
+        path("${meta.id}_countmats.RData"),
+        path("${meta.id}_multiDE_results_summary_allgenes.RData"),
+        path("${meta.id}_multiDE_results_summary.RData"),
+        path("${meta.id}_multiDE_results_summary_subgene.RData"),
+        emit: report_results
     path "versions.yml", emit: versions
 
     when:
@@ -76,6 +82,11 @@ process MULTI_DE {
 
     stub:
     """
+    touch \
+        "${meta.id}_countmats.RData" \
+        "${meta.id}_multiDE_results_summary_allgenes.RData" \
+        "${meta.id}_multiDE_results_summary.RData" \
+        "${meta.id}_multiDE_results_summary_subgene.RData"
 
     Rscript -e '
         library(RiboseQC)
