@@ -72,7 +72,7 @@ workflow PIPELINE_INITIALISATION {
         before_text,
         after_text,
         command,
-        false
+        null
     )
 
     //
@@ -154,7 +154,7 @@ workflow PIPELINE_COMPLETION {
                 plaintext_email,
                 outdir,
                 monochrome_logs,
-                multiqc_reports.getVal(),
+                multiqc_reports.isBound() ? multiqc_reports.getVal() : [],
             )
         }
 
@@ -181,6 +181,10 @@ def validateInputParameters() {
     // gtf should be provided
     if (!params.gtf) {
         error("Please check input parameters -> GTF file was not provided. Please provide one.")
+    }
+
+    if (params.skip_transcript_discovery && params.user_provided_annotation) {
+        log.warn("The --user_provided_annotation parameter will not be used because --skip_transcript_discovery is enabled.")
     }
 
     // The requested control must be represented in the samplesheet before DE analyses are built.

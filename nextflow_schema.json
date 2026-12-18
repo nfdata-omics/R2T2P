@@ -34,6 +34,13 @@
                     "description": "Save FASTQ files with unaligned reads from STAR alignment to the output folder.",
                     "fa_icon": "fas fa-align-left"
                 },
+                "skip_transcript_discovery": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Skip two-pass RNA-seq alignment and transcriptome assembly.",
+                    "help_text": "Use the reference annotation directly for the final alignment instead of discovering and assembling transcripts from RNA-seq reads.",
+                    "fa_icon": "fas fa-forward"
+                },
                 "email": {
                     "type": "string",
                     "description": "Email address for completion summary.",
@@ -64,6 +71,12 @@
             "description": "Input options for running the Fragpipe proteomics tool",
             "default": "",
             "properties": {
+                "proteomics_control_label": {
+                    "type": "string",
+                    "description": "Control condition label for proteomics differential analysis. Leave unset to skip this step.",
+                    "help_text": "For DDA_LFQ and DIA runs, use an experiment_name from the FragPipe manifest. For DDA_TMT runs, use a non-NA sample label from the TMT annotation file before the automatically appended experiment suffix (labels starting with Reference are excluded). For example, control_rep1 becomes control_rep1_exp_a, so the control label is control_rep1. All other conditions are compared against this label. This parameter is independent of control_label, which controls multiDE.",
+                    "fa_icon": "fas fa-retweet"
+                },
                 "fragpipe_manifest": {
                     "type": "string",
                     "description": "Path to the manifest file",
@@ -78,9 +91,9 @@
                 },
                 "fragpipe_TMT_annotation": {
                     "type": "string",
-                    "description": "Path to the annotation file",
+                    "description": "Path to the DDA TMT channel annotation file",
                     "fa_icon": "fas fa-vials",
-                    "help_text": "When needed, provide the TMT annotation file with the name ending with annotation.txt."
+                    "help_text": "Provide the channel annotation file for DDA TMT workflows. Omit this parameter for DDA LFQ and DIA."
                 },
                 "fragpipe_tools_folder": {
                     "type": "string",
@@ -324,7 +337,7 @@
                 },
                 "trace_report_suffix": {
                     "type": "string",
-                    "fa_icon": "far calendar",
+                    "fa_icon": "far fa-calendar",
                     "description": "Suffix to add to the trace report filename. Default is the date and time in the format yyyy-MM-dd_HH-mm-ss.",
                     "hidden": true
                 },
