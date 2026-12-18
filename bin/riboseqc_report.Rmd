@@ -1,0 +1,515 @@
+---
+title: "Ribo-seq quality control report"
+author: "Generated with Ribo-seQC"
+date: '`r format(Sys.time(), "%d %B, %Y")`'
+params:
+  input_files: ""
+  input_sample_names: ""
+  output_fig_path: ""
+output:
+  html_document:
+    toc: true
+    toc_float:
+      collapsed: false
+    toc_depth: 2
+---
+
+```{r setup, include=FALSE}
+
+knitr::opts_chunk$set(echo = TRUE)
+
+library(RiboseQC) # RiboseQC package (contains report functions)
+library(knitr) # R Markdown to HTML wrapper
+library(DT) # interactive JavaScript-based tables
+library(ggplot2) # plotting
+library(reshape2) # data formatting for ggplot2
+library(gridExtra) # multiple plots per figure
+library(ggpubr)
+library(viridis) # nice coloring scheme
+library(Biostrings) # codon usage
+```
+
+```{r data, echo=FALSE, warning=FALSE}
+# get input from params
+input_files <- params$input_files
+input_sample_names <- params$input_sample_names
+output_fig_path <- params$output_fig_path
+dir.create(paste0(output_fig_path, "rds/"), recursive = TRUE, showWarnings = FALSE)
+names(input_files) <- input_sample_names
+
+# load all RData files to R
+rdata_list <- RiboseQC:::generate_rdata_list(input_files)
+```
+
+# Data information
+
+Sample names and data file paths visualized in this report:
+
+```{r data_info, echo=FALSE, warning=FALSE, message=FALSE, results="asis", fig.width=10, dpi=150}
+cat("\n\n")
+for (i in 1:length(input_files)){
+    cat("**", names(input_files[i]), "**: \n", sep="")
+    cat(input_files[i], "\n\n\n")
+}
+cat("\n\n")
+```
+
+# 1 Read location distribution
+
+Per sample, the distribution of reads across different originating compartment (e.g. cytoplasmic and organellar footprints) and biotypes (e.g. CDS regions of protein coding genes) is shown.
+
+## 1.1 By biotype (and originating compartment) {.tabset}
+
+```{r plot_read_biotype_dist_1, echo=FALSE, warning=FALSE, message=FALSE, results="asis", fig.width=10, dpi=150}
+# plot barplot for each sample in separate tabs
+for (i in c(1:length(rdata_list))){
+  cat("### ", names(rdata_list)[i], " {.tabset} \n \n")
+  res_all <- rdata_list[[names(rdata_list)[i]]]
+  RiboseQC:::plot_read_biotype_dist_1(res_all$read_stats$positions, names(rdata_list)[i], paste0(output_fig_path, "rds/"))
+  cat("\n\n")
+}
+```
+
+## 1.2 By originating compartment (and biotype) {.tabset}
+
+```{r plot_read_biotype_dist_2, echo=FALSE, warning=FALSE, message=FALSE, results="asis", fig.width=10, fig.height=7, dpi=150}
+# plot several stacked barplots per sample in one figure
+RiboseQC:::plot_read_biotype_dist_2(rdata_list, paste0(output_fig_path, "rds/"))
+cat("\n\n")
+```
+
+# 2 Read length distribution {.tabset}
+
+Per sample, the distribution of read lengths is shown per originating compartment.
+
+```{r plot_read_length_dist, echo=FALSE, warning=FALSE, message=FALSE, results="asis", fig.width=10, dpi=150}
+# plot distribution for each sample in separate tabs
+for (i in c(1:length(rdata_list))){
+  cat("## ", names(rdata_list)[i], " {.tabset} \n \n")
+  res_all <- rdata_list[[names(rdata_list)[i]]]
+
+  counts <- as.matrix(res_all$read_stats$rld)
+  length_counts <- colSums(counts)
+  if (sum(length_counts) > 0) {
+    cumulative_fraction <- cumsum(length_counts / sum(length_counts))
+    kept <- which(cumulative_fraction > 0.001)[1]:which(cumulative_fraction > 0.999)[1]
+    # Keep the compartment dimension for libraries with only nuclear reads.
+    counts <- counts[, kept, drop = FALSE]
+  }
+  dimnames(counts) <- list(
+    compartment = rownames(counts),
+    read_length = sub("^reads_", "", colnames(counts))
+  )
+  count_data <- as.data.frame.table(counts, responseName = "value")
+  percent_data <- as.data.frame.table(counts / rowSums(counts) * 100, responseName = "value")
+  length_data <- rbind(
+    transform(count_data, scale = "read_count"),
+    transform(percent_data, scale = "percentage")
+  )
+  length_data$read_length <- as.numeric(as.character(length_data$read_length))
+  length_data$scale <- factor(length_data$scale, levels = c("read_count", "percentage"))
+  colours <- scales::alpha(c("blue", "dark red", "forestgreen",
+                             grDevices::rainbow(max(0L, nrow(counts) - 3L))), 0.8)
+
+  gg <- ggplot(length_data, aes(x = read_length, y = value)) +
+    geom_line(aes(colour = compartment, group = compartment), linewidth = 1.5) +
+    scale_x_continuous(breaks = scales::pretty_breaks(n = 8)) +
+    labs(x = "\nread length", y = "", colour = "Var1") +
+    scale_color_manual(values = colours) +
+    theme_minimal() +
+    theme(plot.margin = ggplot2::margin(0.3, 0.3, 0.3, 0.3, "cm"),
+          axis.text = element_text(size = 14),
+          axis.title = element_text(size = 12),
+          legend.text = element_text(size = 12),
+          legend.position = "bottom",
+          strip.background = element_rect(color = "black", fill = "white", linewidth = 1, linetype = "solid"),
+          strip.text.x = element_text(size = 12, face = "bold")) +
+    facet_wrap(~ scale, ncol = 2, scales = "free_y") +
+    geom_vline(xintercept = c(21, 29), linetype = 2, alpha = 0.7)
+  print(gg)
+  cat("\n\n")
+}
+```
+
+# 3 Read length and location distribution
+
+Per sample and originating compartment, read length and location distributions are shown.
+
+For each sample, absolute number of reads and normalized read length distributions are shown.
+
+## 3.1 Read length distribution per biotype {.tabset}
+
+*Read count* shows absolute read numbers; in *Read count fraction* the number of reads for each biotype sums up to 1.
+
+```{r plot_read_length_dist_by_biotype, echo=FALSE, warning=FALSE, message=FALSE, results="asis", fig.width=10, fig.height=8, dpi=150}
+# plot read length distribution per biotype for each sample in separate tabs
+for (i in c(1:length(rdata_list))){
+  cat("### ", names(rdata_list)[i], " {.tabset} \n \n")
+  res_all <- rdata_list[[names(rdata_list)[i]]]
+  RiboseQC:::plot_read_length_dist_by_biotype(res_all$read_stats$reads_summary, names(rdata_list)[i], paste0(output_fig_path, "rds/"))
+  cat("\n\n")
+}
+```
+
+## 3.2 Read biotype distribution per read length {.tabset}
+
+Per read length, the read distribution for different biotypes is shown (stacked barplot). *Read count* shows absolute numbers; in *Read count fraction*, the number of reads for each read length sums up to 1.
+
+```{r plot_read_biotype_dist_by_length, echo=FALSE, warning=FALSE, message=FALSE, results="asis", fig.width=10, fig.height=8, dpi=150}
+# plot read location distribution per read length for each sample in separate tabs
+for (i in c(1:length(rdata_list))){
+  cat("### ", names(rdata_list)[i], " {.tabset} \n \n")
+  res_all <- rdata_list[[names(rdata_list)[i]]]
+  RiboseQC:::plot_read_biotype_dist_by_length(res_all$read_stats$reads_summary, names(rdata_list)[i], paste0(output_fig_path, "rds/"))
+  cat("\n\n")
+}
+```
+
+# 4 Metagene analysis
+
+Profiles of 5' ends are displayed over a metagene plot aggregating signal over all covered transcripts. 5'end profiles are calculated with sub-codon resolution, and using binned transcript regions.
+
+Different scaling methods can be applied to the calculated profiles. Profiles for individual read lengths (without scaling) can also be visualized.
+
+**Disclaimer**:When comparing between samples, you might find differences in read lengths displayed, since read lengths are chosen for each sample individually.
+
+## 4.1 5' profiles {.tabset}
+
+```{r fivepr_profiles, echo=FALSE, warning=FALSE, message=FALSE, results='asis', fig.width=12, fig.height=10, dpi=110}
+for (i in c(1:length(rdata_list))){
+  cat("\n\n")
+  cat("### ", names(rdata_list)[i], " {.tabset} \n\n")
+  res_all <- rdata_list[[names(rdata_list)[i]]]
+  RiboseQC:::plot_metagene_hm_rmd(res_all, "profiles_fivepr", names(rdata_list)[i], paste0(output_fig_path, "rds/"))
+  cat("\n\n")
+}
+```
+
+## 4.2 Calculation of P-sites positions
+
+Read lengths, as well as their individual offsets, are selected according to the parameters specified in the Ribo-seQC run.
+
+**Note**: Not all samples and originating organelles might be displayed here. Please check the parameters used in the Ribo-seQC run.
+
+### 4.2.1 Per frame coverage {.tabset}
+
+The fraction of 5'ends (from Section 4.1) falling on the three possible frames is displayed, for each read length and organelle. Each data point represents one transcripts.
+
+```{r frame_dist, echo=FALSE, warning=FALSE, message=FALSE, results='asis',dpi=150}
+for (i in 1:length(rdata_list)){
+  cat("####", names(rdata_list)[i], " {.tabset} \n\n")
+  res_all <- rdata_list[[names(rdata_list)[i]]]
+  RiboseQC:::plot_frame_dist_boxplot_rmd(res_all$selection_cutoffs$analysis_frame_cutoff, names(rdata_list)[i], paste0(output_fig_path, "rds/"))
+  cat("\n\n")
+}
+```
+
+### 4.2.2 Selected read lengths and cutoffs {.tabset}
+
+Cutoffs and frame statistics are shown for selected read lengths:
+
+- *cutoff*: 5' end cutoff used to infer P-sites positions
+- *frame_preference*: fraction of coverage in the frame with most reads
+- *gain_frame_codons* = gain of in-frame signal, averaged over all transcripts
+- *gain_frame_new_codons*: gain of in-frame signal on codons not covered by other read lengths, averaged over all transcripts
+
+```{r rl_stats_data, echo=FALSE, error=FALSE, message=FALSE}
+datasets <- NULL
+for (i in c(1:length(rdata_list))) {
+  res_all <- rdata_list[[names(rdata_list)[i]]]
+
+  sample <- names(rdata_list)[[i]]
+  comps <- names(res_all$selection_cutoffs$results_choice) ####CHECK!!!!!
+
+  for (comp in comps){
+    d <- as.data.frame(res_all$selection_cutoffs$results_choice[[comp]]$data)[c(3, 1, 2, 4, 5)] ####CHECK!!!!!
+    names(d) <- c("read length", "cutoff", "frame preference (%)", "gain_frame_codons", "gain_frame_new_codons")
+    datasets[[sample]][[comp]] <- d
+  }
+}
+```
+
+```{r rl_stats_table, echo=FALSE, error=FALSE, message=FALSE, include=TRUE}
+out <- NULL
+for (i in seq_along(datasets)) {
+  sample <- names(datasets)[[i]]
+
+  knit_expanded <- paste0("\n```{r results='asis', echo=FALSE}\n",
+                            "cat(\"#### ", sample," {.tabset} \n \n\")\n\n",
+                            "```\n")
+  out = c(out, knit_expanded)
+
+  for (comp in names(datasets[[sample]])){
+    knit_expanded <- paste0("\n```{r results='asis', echo=FALSE}\n",
+                            "cat(\"##### ", comp, "\n \n\")\n\n",
+                            "DT::datatable(datasets[[\"", sample, "\"]][[\"", comp, "\"]], rownames=FALSE, options=list(dom='t')) %>% formatRound(c(3,4,5), 2)\n\n",
+                            "```\n")
+
+    out = c(out, knit_expanded)
+  }
+}
+
+knitr::asis_output(
+  knitr::knit_child(
+    text = paste(out, collapse = "\n"),
+    quiet = TRUE
+  )
+)
+```
+
+### 4.2.3 Choice of read lengths {.tabset}
+
+Based on the parameters indicated in the Ribo-seQC run, the following read lengths (with their offsets) were selected to infer P-sites positions.
+
+```{r rl_sel_data, echo=FALSE, warning=FALSE, message=FALSE}
+datasets <- NULL
+for (i in 1:length(rdata_list)){
+  res_all <- rdata_list[[names(rdata_list)[i]]]
+  sample <- names(rdata_list)[[i]]
+  comps <- names(res_all$selection_cutoffs$results_choice)
+
+  rl_choices_default <- NULL
+  for (j in comps){
+    data <- res_all$selection_cutoffs$results_choice[[j]]$data
+    data_default <- data[data[["max_coverage"]],][["read_length"]] # choose only read lengths with max_coverage=TRUE (default choice)
+    rl_choices_default <- rbind(rl_choices_default, c(compartment=j,
+                                                      `read lengths of choice (ordered by frame preference)`= paste(data_default, collapse = ", ")))
+  }
+  datasets[[sample]] <- rl_choices_default
+}
+```
+
+```{r rl_sel_table, echo=FALSE, warning=FALSE, message=FALSE, include=TRUE}
+out = NULL
+for (i in seq_along(datasets)) {
+  sample <- names(datasets)[[i]]
+  knit_expanded <- paste0("\n```{r results='asis', echo=FALSE}\n",
+                          "cat('#### ", sample," {.tabset} \n \n\')\n\n",
+                          "DT::datatable(datasets[[\"", sample, "\"]], rownames=FALSE, options=list(dom='t'))\n\n",
+                          "```\n")
+  out = c(out, knit_expanded)
+}
+
+knitr::asis_output(
+  knitr::knit_child(
+    text = paste(out, collapse = "\n"),
+    quiet = TRUE
+  )
+)
+```
+
+## 4.3 P-site profiles {.tabset}
+
+Read coverage in form of P-site profiles is here displayed, with the same visualization options available in Section 4.2.
+
+**Note**: Not all samples and originating organelles might be displayed here. Please check the parameters used in the Ribo-seQC run.
+
+```{r psite_profiles, echo=FALSE, warning=FALSE, message=FALSE, results='asis', fig.width=12, fig.height=10, dpi=110}
+for (i in c(1:length(rdata_list))){
+  res_all <- rdata_list[[names(rdata_list)[i]]]
+
+  # display only those samples that have P-site profiles
+
+  if(length(res_all$profiles_P_sites$P_sites_subcodon)!=0){
+    cat("\n\n")
+    cat("### ", names(rdata_list)[i], " {.tabset} \n\n") #nucl tab
+    RiboseQC:::plot_metagene_hm_rmd(res_all, "profiles_P_sites", names(rdata_list)[i], paste0(output_fig_path, "rds/"))
+  }
+  cat("\n\n")
+}
+```
+
+## 4.4 Aggregate P-sites signal {.tabset}
+
+Aggregate P-sites counts from above are shown on a metagene plot in nuclear-encoded transcripts. Reads are divided by frame.
+
+```{r psite_profiles2, echo=FALSE, fig.height=10, fig.width=12, message=FALSE, warning=FALSE, dpi=110, results='asis'}
+for (i in c(1:length(rdata_list))){
+  res_all <- rdata_list[[names(rdata_list)[i]]]
+  # display only those samples that have P-site profiles
+  if (!length(res_all$profiles_P_sites$P_sites_subcodon$nucl)) next
+  df<-do.call(res_all$profiles_P_sites$P_sites_subcodon$nucl,what=rbind)
+  data_bar <- colSums(as.matrix(df))
+  # applied to selected read length
+  # metadata
+  profile_type <- "subcodon"
+  res <- "subcodon"
+  comp <- "nucl"
+  # set subcodon/binned resolution-specific parameters
+  plc<-colnames(df)
+  xinter<-c(grep(plc,pattern = "_1$"),length(plc))
+  res_breaks <- xinter
+  res_labels <- c("TSS", "", "start\ncodon", "stop\ncodon", "", "TES")
+  res_x_lab <- "\nposition (nucleotide resolution)"
+
+  x.m <- melt(data_bar)
+  x.m$frame<-rep(c(2,0,1),dim(x.m)[1]/3+10)[1:dim(x.m)[1]]
+  #x.m$frame[x.m$frame=="frame 2"]<-"Frame 1"
+  #x.m$frame[x.m$frame=="frame 1"]<-"Frame 0"
+  #x.m$frame[x.m$frame=="frame 3"]<-"Frame 2"
+  #x.m$frame<-gsub(x.m$frame,pattern = "F",replacement = "f")
+  x.m$frame<-factor(x.m$frame)
+  x.m$pos<-1:dim(x.m)[1]
+  g3 <- ggplot(data=x.m, aes(x=pos, xend=pos, y=0, yend=value)) +
+    geom_vline(xintercept=xinter, lty=3, color="black") +
+    geom_segment(aes(colour=frame, group=frame)) +
+    scale_color_manual(values = c("steelblue","maroon1","springgreen3") ,na.value = "white","Frames") +
+    scale_x_continuous(breaks=res_breaks, labels=res_labels) +
+    #scale_y_continuous(expand=c(0, 0)) +
+    labs(x=res_x_lab, y="Aggregate P-sites counts") +
+    theme_minimal() +
+    theme(legend.position = "bottom",
+          legend.text = element_text(size = 18),
+          legend.title = element_text(size = 18),
+          axis.text = element_text(size = 18),
+          axis.title = element_text(size = 18)) + ylim(0,max(x.m$value)+1)
+  cat("\n\n")
+  cat("### ", names(rdata_list)[i], " {.tabset} \n\n")
+  print(g3)
+  cat("\n\n")
+
+}
+```
+
+# 5 Top 50 mapping positions {.tabset}
+
+In order to reveal possible contaminating sequences, the top 50 mapping positions (using 5'ends) are listed, together with genomic feature annotation and nucleotide sequences.
+
+```{r top50_data, echo=FALSE, warning=FALSE, message=FALSE}
+datasets <- list()
+for (i in c(1:length(rdata_list))){
+  res_all <- rdata_list[[names(rdata_list)[i]]]
+  data <- as.data.frame(res_all$sequence_analysis$top_mapping_pos)
+  data <- data[,c("score", "pct", "seqnames","start","end","strand" ,"region", "gene_biotype", "gene", "seq")]
+  names(data) <- c("read count", "library fraction (%)", "chromosome","start","end","strand", "region", "gene biotype", "gene", "sequence")
+  datasets[[i]] <- data
+}
+```
+
+```{r top50_table, echo=FALSE, warning=FALSE, message=FALSE, include=TRUE}
+out = NULL
+for (i in seq_along(rdata_list)) {
+  knit_expanded <- paste0("\n```{r results='asis', echo=FALSE}\n",
+                          "cat('## ", names(rdata_list)[i], "\\n\\n')\n",
+                          "DT::datatable(datasets[[", i, "]], rownames=FALSE, options = list(scrollX = TRUE, scrollY = '500px', scrollCollapse = TRUE, paging = FALSE))\n",
+                          "```\n"
+
+  )
+
+  out = c(out, knit_expanded)
+}
+
+knitr::asis_output(
+  knitr::knit_child(
+    text = paste(out, collapse = "\n"),
+    quiet = TRUE
+  )
+)
+```
+
+# 6 Top 50 mapping sequences {.tabset}
+
+To identify potentially overrepresented or contaminating sequences, the 50 most abundant read sequences are listed together with their read counts.
+
+```{r top50seq_data, echo=FALSE, warning=FALSE, message=FALSE}
+datasets <- list()
+for (i in c(1:length(rdata_list))){
+  res_all <- rdata_list[[names(rdata_list)[i]]]
+  data <- as.data.frame(res_all$sequence_analysis$top_mapping_seq)
+  data <- data[,c("Sequence", "reads", "pct_library")]
+  names(data) <- c("sequence", "read count", "library fraction (%)")
+  datasets[[i]] <- data
+}
+```
+
+```{r top50seq_table, echo=FALSE, warning=FALSE, message=FALSE, include=TRUE}
+out = NULL
+for (i in seq_along(rdata_list)) {
+  knit_expanded <- paste0("\n```{r results='asis', echo=FALSE}\n",
+                          "cat('## ", names(rdata_list)[i], "\\n\\n')\n",
+                          "DT::datatable(datasets[[", i, "]], rownames=FALSE, options = list(scrollX = TRUE, scrollY = '500px', scrollCollapse = TRUE, paging = FALSE))\n",
+                          "```\n"
+
+  )
+
+  out = c(out, knit_expanded)
+}
+
+knitr::asis_output(
+  knitr::knit_child(
+    text = paste(out, collapse = "\n"),
+    quiet = TRUE
+  )
+)
+```
+
+# 7 Top 50 abundant genes {.tabset}
+
+The 50 genes with the highest read counts are listed below for (i) CDS regions of protein coding genes and for (ii) all genes.
+
+## CDS genes {.tabset}
+
+```{r topgenescds_data, echo=FALSE, message=FALSE}
+datasets <- list()
+for (i in c(1:length(rdata_list))){
+  res_all <- rdata_list[[names(rdata_list)[i]]]
+  rc_cds <- as.data.frame(res_all$read_stats$TPM_tables$allcut_uniq$CDS)
+  rc_cds <- rc_cds[with(rc_cds, order(TPM,decreasing = T)), ][1:100,]
+  datasets[[i]] <- rc_cds
+}
+```
+
+```{r topgenescds_table, echo=FALSE, include=TRUE}
+out = NULL
+
+for (k in seq_along(rdata_list)) {
+  knit_expanded <- paste0(
+    "\n```{r results='asis', echo=FALSE}\n",
+    "cat('### ", names(rdata_list)[k], "\\n\\n')\n",
+    "DT::datatable(datasets[[", k, "]])\n",
+    "```\n"
+  )
+
+  out <- c(out, knit_expanded)
+}
+
+knitr::asis_output(
+  knitr::knit_child(
+    text = paste(out, collapse = "\n"),
+    quiet = TRUE
+  )
+)
+```
+
+## All genes {.tabset}
+
+```{r topgenesall_data, echo=FALSE, message=FALSE}
+datasets <- list()
+for (i in c(1:length(rdata_list))){
+  res_all <- rdata_list[[names(rdata_list)[i]]]
+  rc_cds <- as.data.frame(res_all$read_stats$TPM_tables$allcut_uniq$mRNA)
+  rc_cds <- rc_cds[with(rc_cds, order(TPM,decreasing = T)), ][1:100,]
+  datasets[[i]] <- rc_cds
+}
+```
+
+```{r topgenesall_table, echo=FALSE, include=TRUE}
+out = NULL
+for (k in seq_along(rdata_list)) {
+  knit_expanded <- paste0("\n```{r results='asis', echo=FALSE}\n",
+                          "cat('### ", names(rdata_list)[k], "\\n\\n')\n",
+                          "DT::datatable(datasets[[", k, "]])\n",
+                          "```\n"
+
+  )
+
+  out <- c(out, knit_expanded)
+}
+
+knitr::asis_output(
+  knitr::knit_child(
+    text = paste(out, collapse = "\n"),
+    quiet = TRUE
+  )
+)
+```
