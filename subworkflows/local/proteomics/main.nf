@@ -7,6 +7,7 @@ include { PHILOSOPHER                     } from '../../../modules/local/philoso
 include { CREATE_PROTEIN_DB_REPLACE_NAMES } from '../../../modules/local/create_protein_db_replace_names/main'
 include { FRAGPIPE                        } from '../../../modules/local/fragpipe/main'
 include { DIFF_PROTEOMICS                 } from '../../../modules/local/diff_proteomics/main'
+include { MARKDOWN_PROTEIN_IDENTIFICATION } from '../../../modules/local/rmarkdown_protein_identification/main'
 
 workflow PROTEOMICS {
 
@@ -112,6 +113,26 @@ workflow PROTEOMICS {
         ch_proteomics_control_label
     )
     ch_versions = ch_versions.mix(DIFF_PROTEOMICS.out.versions.first())
+
+    ch_identification_results = DIFF_PROTEOMICS.out.annotated_peptides
+        .toList()
+        .filter { results -> !results.isEmpty() }
+        .map { results ->
+            def databases = ['custom_database', 'ref_database', 'combined_database']
+            def by_database = results.groupBy { result -> result[0].id }
+            if (by_database.keySet() != databases.toSet() || by_database.any { _id, matches -> matches.size() != 1 }) {
+                def observed = results.collect { result -> result[0].id }.join(', ')
+                error("The protein identification report requires exactly one annotated result for each database: ${databases.join(', ')}. Received: ${observed}")
+            }
+            def ordered = databases.collect { id -> by_database[id][0][1] }
+            tuple(ordered[0], ordered[1], ordered[2])
+        }
+
+    MARKDOWN_PROTEIN_IDENTIFICATION(
+        ch_identification_results,
+        file("${projectDir}/bin/protein_identification_results.Rmd", checkIfExists: true)
+    )
+    ch_versions = ch_versions.mix(MARKDOWN_PROTEIN_IDENTIFICATION.out.versions)
 
     emit:
     versions   = ch_versions                              // channel: [ versions.yml ]
