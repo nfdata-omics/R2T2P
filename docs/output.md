@@ -213,6 +213,7 @@ The [final alignment](#final-alignment) is performed by providing the aligner _S
 - `rf_go_analysis.html`: Fold-change scatterplots and Random Forest regression diagnostics for completed contrasts, with GO enrichment when `--go_package` is set
 - `riboseqc_report.html`: Ribo-seq quality control report using the Ribo-seQC results from final alignment
 - `protein_identification_results.html`: Peptide and gene identifications across the custom, reference and combined proteomic searches, generated from the three annotated result files produced when `--proteomics_control_label` is set
+- `protein_differential_analysis.html`: Gene-level PCA for the three database searches and MA plots from the combined search, generated when `--proteomics_control_label` is set
 - `Translation_module_ORFquantResults.html`: Summary of translated ORFs, generated when ORFquant produces final results
 
 ### MultiQC

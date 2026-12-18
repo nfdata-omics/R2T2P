@@ -1,0 +1,264 @@
+---
+title: "R2T2P Protein module - Report on differential proteomic analyses"
+author: "Claudia Merli, Roberto Albanese"
+date: "`r format(Sys.time(), '%d/%m/%Y %H:%M')`"
+params:
+  intensity_files: null
+  differential_file: null
+  peptide_file: null
+output:
+  html_document:
+    number_sections: true
+    toc: true
+    toc_depth: 3
+    toc_float:
+      collapsed: false
+      smooth_scroll: true
+    anchor_sections:
+      style: icon
+      depth: 3
+    theme: lumen
+  pdf_document:
+    toc: true
+    toc_depth: '3'
+toc-title: Report contents
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+<!--ADDITIONAL CSS AESTHETICS-->
+
+```{=html}
+<style>
+
+.nav-tabs > li > a {
+  background-color: #dceef7;
+  color: #1f4e6b;
+}
+
+.nav-tabs > li.active > a {
+  background-color: #2c7fb8;
+  color: white;
+}
+
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: auto;
+}
+
+.table-scroll table {
+  width: max-content !important;
+  table-layout: auto !important;
+}
+
+.table-scroll th,
+.table-scroll td {
+  white-space: nowrap !important;
+  padding: 4px 12px !important;
+}
+
+.light-rule {
+  border: 0;
+  border-top: 1px solid rgba(0, 0, 0, 0.08);
+  margin: 1.5em 0;
+}
+
+</style>
+```
+
+::: {.alert style="background-color: #DFF0D8; border-color: #5cb85c; color: #3c763d;"}
+**Report summary.** This report describes the results of differential analyses performed using the **Protein** module of R2T2P. After providing visualizations of the sample distribution in PCA space, the report focuses on results of differential proteomic analyses, highlighting significantly regulated peptides and genes. Finally, results of a peptide-level *DEXSeq*-like analysis are presented.
+:::
+
+## Sample distribution in PCA space (based on gene-level intensities) {.tabset}
+
+The following plots show the sample distribution in **principal component analysis** (PCA) space, based on gene-level intensities obtained by aggregating peptide-level intensities. A separate plot is provided for each of the three proteomic searches performed by the R2T2P Protein module (*custom*, *reference*, and *combined*). Each dot represents an individual sample, identified by a sample ID. A table mapping sample IDs to their corresponding sample names is provided below each plot.
+
+<div style="height: 1em;"></div>
+
+```{r pca_plot,  echo=FALSE, message=FALSE, warning=FALSE, fig.align='center', fig.width=8, fig.height=8, out.width="100%", results='asis'}
+suppressMessages(library("ggplot2"))
+suppressMessages(library("ggrepel"))
+suppressMessages(library("ggfortify"))
+suppressMessages(library("GenomicRanges"))
+suppressMessages(library("ggpubr"))
+
+
+all_ints_fls <- params$intensity_files
+names(all_ints_fls) <- c("Custom database search", "Reference database search", "Combined database search")
+
+for (i in 1:3){
+  cat(knitr::asis_output(paste0("\n\n### ", names(all_ints_fls)[i], "{.unnumbered}\n\n")))
+  load(all_ints_fls[i])
+  gene_raw_ints <- as.matrix(list_intensities$raw$gene_id)
+  gene_raw_ints <- gene_raw_ints[complete.cases(gene_raw_ints), , drop = FALSE]
+  notok <- unique(which(gene_raw_ints == -Inf,arr.ind = T)[,1])
+  if(length(notok)>0){gene_raw_ints <- gene_raw_ints[-notok, , drop = FALSE]}
+  if (nrow(gene_raw_ints) < 2L || ncol(gene_raw_ints) < 2L) {
+    cat("At least two genes with usable intensities and two samples are required for this PCA plot.\n\n")
+    next
+  }
+  top_genes <- head(order(apply(gene_raw_ints, 1, sd), decreasing = TRUE), 1000L)
+  gene_raw_ints <- gene_raw_ints[top_genes, , drop = FALSE]
+  sample_names <- colnames(gene_raw_ints)
+  colnames(gene_raw_ints) <- paste0("S", 1:ncol(gene_raw_ints))
+
+  pca <- prcomp(as.matrix(t(gene_raw_ints)))
+  pca_data <- data.frame(PC1 = pca$x[,1], PC2 = pca$x[,2], Sample = rownames(pca$x))
+
+  pca_plot <- ggplot(pca_data, aes(x = PC1, y = PC2, label = Sample)) +
+    geom_point(size = 2) +
+    geom_text_repel(
+      box.padding = 1,
+      point.padding = 0.8,
+      force = 2,
+      max.overlaps = Inf
+    ) +
+    theme_minimal()
+
+  print(pca_plot)
+
+  cat("\n\n")
+
+  # Displaying the dataframe with sample-to-sampleID associations in tabular format
+  cat(knitr::kable(data.frame(Sample_name=sample_names, Sample_ID=colnames(gene_raw_ints)), format = "html", table.attr = 'style="font-size: 13px; width: 100%; color: black; border-collapse: collapse;" cellpadding="4" border="1"'))
+
+}
+```
+
+<div style="height: 1em;"></div>
+
+------------------------------------------------------------------------
+
+## MA plots {.tabset}
+
+The following MA plots show peptide- and gene-level abundance on the x-axis against log2 fold change (log2FC) on the y-axis. Each plot is divided into two panels: the upper panel shows gene-level values, while the lower panel shows peptide-level values. Plots are generated using the results of the *combined* database search, with a separate plot being shown for each comparison.
+
+<div style="height: 1em;"></div>
+
+```{r ma_plot, echo=FALSE, message=FALSE, warning=FALSE, fig.align='center', fig.width=8, fig.height=8, out.width="100%", results='asis'}
+list_DE<-get(load(params$differential_file))
+peptide_data<-get(load(params$peptide_file))
+
+# Defining functions that are useful for plotting
+trans <- function(x) {reso=-log(x, 10);reso[is.na(reso)]=0;return(reso)}
+inv <- function(x) 10^(-x)
+
+df_meta<-peptide_data$metadata
+df_meta<-df_meta[elementNROWS(unique(df_meta$Mapped_Genes))==1,]
+df_meta$gene_biotype[grepl(df_meta$gene_name,pattern="^IG") & df_meta$gene_biotype=="other"]<-"protein_coding"
+df_meta$gene_biotype[df_meta$gene_biotype!="protein_coding"]<-"non-coding"
+df_meta_unq<-unique(df_meta[,c("gene_id","gene_biotype","novelty_category")])
+
+DE_res<-list_DE$raw$DE
+
+for (i in seq_along(DE_res$Peptides)){
+
+  comparison <- names(DE_res$Peptides)[i]
+  cat(knitr::asis_output(paste0("\n\n### ", comparison, "{.unnumbered}\n\n")))
+
+  pepsig<-DE_res$Peptides[[comparison]]
+  pepsig<-rownames(pepsig)[which(pepsig$padj<.05 & pepsig$logFC>0)]
+  ginsig<-DE_res$gene_id_novelty[[comparison]]
+  ginsig<-rownames(ginsig)[which(ginsig$padj<.05 & ginsig$logFC>0)]
+  df_meta$sig_up<-rownames(df_meta)%in%pepsig
+  df_meta_unq$sig_up<-paste(df_meta_unq$gene_id,df_meta_unq$novelty_category,sep=";")%in%ginsig
+
+  ### MA plot
+
+  # Creating the dataframe of genes
+  df<-DE_res$gene_id_novelty[[comparison]]
+  gns<-sapply(strsplit(rownames(df),";"),"[[",1)
+  df$gene_name<-df_meta$gene_name[match(gns,df_meta$gene_id)]
+  df$gene_id<-gns
+  df$gene_biotype<-df_meta$gene_biotype[match(gns,df_meta$gene_id)]
+  df$novelty<-sapply(strsplit(rownames(df),";"),"[[",2)
+  gns<-sapply(strsplit(rownames(df),";"),"[[",2)
+  df$category<-paste(df$gene_biotype,df$novelty,sep=";")
+  df$sig<-F
+  df$sig[df$padj<.05]<-T
+  df<-df[order(df$padj,decreasing = F),]
+  df$type="Genes"
+  dfg<-df
+
+  # Creating the dataframe of peptides
+  df<-DE_res$Peptides[[comparison]]
+  peptide_index <- match(rownames(df), rownames(df_meta))
+  if (anyNA(peptide_index)) {
+    stop("Missing annotations for peptides in comparison ", comparison)
+  }
+  df$gene_id<-df_meta$gene_id[peptide_index]
+  gns<-df$gene_id
+  df$gene_name<-df_meta$gene_name[match(gns,df_meta$gene_id)]
+  df$gene_id<-gns
+  df$gene_biotype<-df_meta$gene_biotype[peptide_index]
+  df$novelty<-df_meta$novelty_category[peptide_index]
+  df$category<-paste(df$gene_biotype,df$novelty,sep=";")
+  df$sig<-.1
+  df$sig[df$padj<.05]<-.5
+  df<-df[order(df$padj,decreasing = F),]
+  df$type<-"Peptides"
+
+  # Creating a single dataframe by concatenating the two dataframes
+  df<-rbind(dfg,df)
+  df$sig<-.1
+  df$sig[df$padj<.05]<-.5
+  df$gene_biotype<-factor(as.character(df$gene_biotype),levels = c("protein_coding", "non-coding"))
+
+  # Creating a new dataframe by filtering the previous one
+  df2<-df[which(df$padj<.05),]
+  df_maplot <- df2
+
+  if (nrow(df_maplot) == 0){
+    print("Unable to generate the MA plot!")
+  } else {
+    # Defining the colors for the MA plot
+    colors_maplot<-alpha(c("grey","orange","red", "red3","darkred"),.75)
+    names(colors_maplot)<-c("in_ref","novel","novel_tx_R1", "novel_tx_R2","novel_tx_R1R2")
+
+    b<-ggplot(df_maplot,aes(x=AveExpr,y=logFC,size=padj,color=novelty,shape=gene_biotype)) +
+        geom_point() +
+        theme_bw() +
+        ylab("log2 fold change") +
+        xlab("Average Intensity(log2)") +
+        theme(axis.title.x = element_text(size=22),axis.text.x  = element_text(angle=45, vjust=0.5, size=18)) +
+        theme(axis.title.y = element_text(size=24),axis.text.y  = element_text(angle=45, vjust=0.5, size=18),legend.text=element_text(size=12), legend.position = "right", strip.text = element_text(size = 18))  +
+        scale_color_manual(values = colors_maplot,"category") +
+        scale_size_continuous("Adj. p-value",trans = scales::trans_new(name = "test",transform = trans,inverse = inv,
+                                                                   domain = c(1e-100, Inf)),breaks = c(10e-51,10e-11,10e-5,10e-3,10e-2)) +
+        facet_wrap(~type,ncol = 1,scales="free_y") +
+        coord_cartesian(xlim=c(13,32))
+    gg_maplot <- b
+    print(gg_maplot)
+  }
+}
+```
+
+## Top 50 up-regulated and down-regulated peptides and genes
+
+A table is provided below for each comparison. Results of the *combined* search are used. Each table lists the top 50 up-regulated and down-regulated peptides and genes. Entries are ordered by adjusted p-value and, for entries with identical adjusted p-values, by log2FC.
+
+```{r top50_table, echo=FALSE, message=FALSE, warning=FALSE}
+
+```
+
+## Top 50 up-regulated and down-regulated peptides and genes (by peptide type)
+
+Different tables are provided below for each comparison, with each table reporting results for one of the five peptide types considered: `in_ref`, `novel`, `novel_tx_R1`, `novel_tx_R2`, and `novel_tx_R1R2`. Results of the *combined* search are used. Each table lists the top 50 up-regulated and down-regulated peptides and genes. Entries are ordered by adjusted p-value and, for entries with identical adjusted p-values, by log2FC.
+
+```{r top50_table_bycateg, echo=FALSE, message=FALSE, warning=FALSE}
+
+```
+
+## DEXSeq-like analysis at the level of peptides
+
+The following plots show the results of the R2T2P DEXSeq-like analysis at the level of peptides. Using peptide-level fold changes for each gene, *deltaFC* values are computed for each peptide using the difference between its fold change vs. the average of fold changes from other peptides, obtaining an estimate of peptide-level regulation compared to other peptides from the same gene.
+
+The plots show, for each comparison, *deltaFC* values (y-axis), dividing by regulation of the originating exonic bin (x-axis). RNA-seq- or Ribo-seq-derived significant transcript features (with adjusted p-value < 0.05) are used for this analysis. P-values from paired Wilcoxon tests against values from peptides coming from non-significant exons are also shown in the plots. Results of the *combined* search are used for this analysis.
+
+```{r dexseqlike_plot, echo=FALSE, message=FALSE, warning=FALSE}
+
+```

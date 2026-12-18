@@ -8,6 +8,7 @@ include { CREATE_PROTEIN_DB_REPLACE_NAMES } from '../../../modules/local/create_
 include { FRAGPIPE                        } from '../../../modules/local/fragpipe/main'
 include { DIFF_PROTEOMICS                 } from '../../../modules/local/diff_proteomics/main'
 include { MARKDOWN_PROTEIN_IDENTIFICATION } from '../../../modules/local/rmarkdown_protein_identification/main'
+include { MARKDOWN_PROTEIN_DIFFERENTIAL   } from '../../../modules/local/rmarkdown_protein_differential/main'
 
 workflow PROTEOMICS {
 
@@ -114,7 +115,7 @@ workflow PROTEOMICS {
     )
     ch_versions = ch_versions.mix(DIFF_PROTEOMICS.out.versions.first())
 
-    ch_identification_results = DIFF_PROTEOMICS.out.annotated_peptides
+    ch_protein_reports = DIFF_PROTEOMICS.out.report_results
         .toList()
         .filter { results -> !results.isEmpty() }
         .map { results ->
@@ -122,17 +123,27 @@ workflow PROTEOMICS {
             def by_database = results.groupBy { result -> result[0].id }
             if (by_database.keySet() != databases.toSet() || by_database.any { _id, matches -> matches.size() != 1 }) {
                 def observed = results.collect { result -> result[0].id }.join(', ')
-                error("The protein identification report requires exactly one annotated result for each database: ${databases.join(', ')}. Received: ${observed}")
+                error("The protein reports require exactly one result per database: ${databases.join(', ')}. Received: ${observed}")
             }
-            def ordered = databases.collect { id -> by_database[id][0][1] }
-            tuple(ordered[0], ordered[1], ordered[2])
+            by_database.collectEntries { id, matches -> [id, matches[0]] }
+        }
+        .multiMap { results ->
+            identification: tuple(results.custom_database[1], results.ref_database[1], results.combined_database[1])
+            differential: tuple(results.custom_database[2], results.ref_database[2], results.combined_database[2],
+                                results.combined_database[3], results.combined_database[1])
         }
 
     MARKDOWN_PROTEIN_IDENTIFICATION(
-        ch_identification_results,
+        ch_protein_reports.identification,
         file("${projectDir}/bin/protein_identification_results.Rmd", checkIfExists: true)
     )
     ch_versions = ch_versions.mix(MARKDOWN_PROTEIN_IDENTIFICATION.out.versions)
+
+    MARKDOWN_PROTEIN_DIFFERENTIAL(
+        ch_protein_reports.differential,
+        file("${projectDir}/bin/protein_differential_analysis.Rmd", checkIfExists: true)
+    )
+    ch_versions = ch_versions.mix(MARKDOWN_PROTEIN_DIFFERENTIAL.out.versions)
 
     emit:
     versions   = ch_versions                              // channel: [ versions.yml ]
