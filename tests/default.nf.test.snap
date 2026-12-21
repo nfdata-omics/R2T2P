@@ -20,6 +20,67 @@
                 "GUNZIP_GTF": {
                     "gunzip": 1.13
                 },
+                "MARKDOWN_DIFFERENTIAL_ANALYSIS": {
+                    "GenomicRanges": "1.64.0",
+                    "R": "4.6.1",
+                    "RiboseQC": "0.99.0",
+                    "ggfortify": "0.4.23",
+                    "ggplot2": "4.0.3",
+                    "ggrepel": "0.9.8",
+                    "jsonlite": "2.0.0",
+                    "knitr": "1.52",
+                    "pandoc": "3.1.3",
+                    "reshape2": "1.4.5",
+                    "rmarkdown": "2.32",
+                    "scales": "1.4.0"
+                },
+                "MARKDOWN_ORFQUANT_RESULTS": {
+                    "GenomicRanges": "1.64.0",
+                    "R": "4.6.1",
+                    "cowplot": "1.2.0",
+                    "ggplot2": "4.0.3",
+                    "knitr": "1.52",
+                    "pandoc": "3.1.3",
+                    "reshape2": "1.4.5",
+                    "rmarkdown": "2.32"
+                },
+                "MARKDOWN_RF_GO_ANALYSIS": {
+                    "R": "4.6.1",
+                    "RiboseQC": "0.99.0",
+                    "S4Vectors": "0.50.3",
+                    "ggplot2": "4.0.3",
+                    "ggrepel": "0.9.8",
+                    "jsonlite": "2.0.0",
+                    "knitr": "1.52",
+                    "pandoc": "3.1.3",
+                    "reshape2": "1.4.5",
+                    "rmarkdown": "2.32",
+                    "scales": "1.4.0"
+                },
+                "MARKDOWN_RIBOSEQC_REPORT": {
+                    "Biostrings": "2.80.2",
+                    "DT": "0.34.0",
+                    "R": "4.6.1",
+                    "RiboseQC": "0.99.0",
+                    "ggplot2": "4.0.3",
+                    "ggpubr": "1.0.0",
+                    "gridExtra": "2.3.1",
+                    "jsonlite": "2.0.0",
+                    "knitr": "1.52",
+                    "pandoc": "3.1.3",
+                    "reshape2": "1.4.5",
+                    "rmarkdown": "2.32",
+                    "viridis": "0.6.5"
+                },
+                "MARKDOWN_TRANSCRIPTOME_ANNOTATION": {
+                    "GenomicRanges": "1.64.0",
+                    "R": "4.6.1",
+                    "ggplot2": "4.0.3",
+                    "knitr": "1.52",
+                    "pandoc": "3.1.3",
+                    "reshape2": "1.4.5",
+                    "rmarkdown": "2.32"
+                },
                 "MERGE_TO_ORFQUANT": {
                     "AnnotationDbi": "1.74.0",
                     "BSgenome": "1.80.0",
@@ -74,7 +135,7 @@
                     "GenomicFiles": "1.48.0",
                     "GenomicRanges": "1.64.0",
                     "IRanges": "2.46.0",
-                    "Matrix": "1.7-6",
+                    "Matrix": "1.7-5",
                     "MatrixGenerics": "1.24.0",
                     "ORFik": "1.32.0",
                     "R": "4.6.1",
@@ -122,7 +183,7 @@
                     "GenomicFiles": "1.48.0",
                     "GenomicRanges": "1.64.0",
                     "IRanges": "2.46.0",
-                    "Matrix": "1.7-6",
+                    "Matrix": "1.7-5",
                     "MatrixGenerics": "1.24.0",
                     "ORFik": "1.32.0",
                     "R": "4.6.1",
@@ -645,6 +706,12 @@
                 "multiqc/multiqc_report.html",
                 "pipeline_info",
                 "pipeline_info/r2t2p_software_mqc_versions.yml",
+                "reports",
+                "reports/RNA_module_TranscriptomeAnnotation.html",
+                "reports/Translation_module_ORFquantResults.html",
+                "reports/differential_analysis.html",
+                "reports/rf_go_analysis.html",
+                "reports/riboseqc_report.html",
                 "second_alignment",
                 "second_alignment/rep1_0h",
                 "second_alignment/rep1_0h/rep1_0h.second_alignment.Aligned.sortedByCoord.out.bam",
@@ -753,7 +820,7 @@
                 "combined_forORFquant.RData_Protein_sequences.fasta:md5,a0d7883a4176c647d800613a859e54cb",
                 "14h_vs_0h_countmats.RData:md5,992e4cc231aa25ee422ee25d7814b8da",
                 "14h_vs_0h_multiDE_annotfiles.RData:md5,9e8e37c81d775b68934b28b6229fb40c",
-                "14h_vs_0h_multiDE_results_summary_GO.RData:md5,087be0ef015900a33c8830bd081ab210",
+                "14h_vs_0h_multiDE_results_summary_GO.RData:md5,ca3a669fe28d008389b900675ff4f463",
                 "rep1_0h_RNA.Aligned.sortedByCoord.out.bam:md5,c7ea97a87138538c52a1096c93ce47cf",
                 "rep1_0h_RNA.Aligned.sortedByCoord.out.bam.bai:md5,b2605597c98e8ec5e0e51354c4ac26ed",
                 "rep1_0h_RNA.Aligned.sortedByCoord.out.bam_counts_regions:md5,e20ea3fb494d7be86ecd7e44c86308f0",
@@ -967,6 +1034,11 @@
                 "samtools_alignment_plot.txt:md5,c9d065fc612ce43e18f602ce9747fd28",
                 "star_alignment_plot.txt:md5,0b2c5d5259b8287019de117743bffc8d",
                 "star_summary_table.txt:md5,f3adaaa8b6a4c1ef79e4f4950f419b8a",
+                "RNA_module_TranscriptomeAnnotation.html:md5,46ca9c71746426cfbbf8b2c815156282",
+                "Translation_module_ORFquantResults.html:md5,a7be527fec2253fce860bdb2d06f24bc",
+                "differential_analysis.html:md5,3d0d69654f5565bc5373697bd4518ffc",
+                "rf_go_analysis.html:md5,f1c03939da222232eaeb2a6be4d724f0",
+                "riboseqc_report.html:md5,4f424187db5ba61a0c83819f59b79a21",
                 "rep1_0h.second_alignment.Aligned.sortedByCoord.out.bam:md5,a36a0a4d1768d65c8c37d2cc46faa0ec",
                 "rep1_0h.second_alignment.Aligned.sortedByCoord.out.bam.bai:md5,8bd7f58242fc81959a6aaf6e1045b160",
                 "rep1_0h.second_alignment.Aligned.sortedByCoord.out.bam_counts_regions:md5,0a21588c36916144ef939c91ab5ffa16",
@@ -1046,6 +1118,6 @@
             "nf-test": "0.9.3",
             "nextflow": "25.10.4"
         },
-        "timestamp": "2026-12-14T16:49:14.952037575"
+        "timestamp": "2026-12-21T17:45:27.576362388"
     }
 }
