@@ -6,6 +6,7 @@ include { SAMTOOLS_MERGE                   } from '../../../modules/nf-core/samt
 include { STRINGTIE_STRINGTIE as STRINGTIE } from '../../../modules/nf-core/stringtie/stringtie'
 include { GAWK as FILTER_UNDEFINED_STRAND  } from '../../../modules/nf-core/gawk'
 include { GFFCOMPARE                       } from '../../../modules/nf-core/gffcompare'
+include { MARKDOWN_TRANSCRIPTOME_ANNOTATION } from '../../../modules/local/rmarkdown_transcriptome_annotation/main'
 
 include { MERGE_WITH_REF_ANNOTATION         } from '../merge_with_ref_annotation'
 include { MERGE_WITH_USER_PROVIDED          } from '../merge_with_user_provided'
@@ -88,6 +89,12 @@ workflow TRANSCRIPTOME_ASSEMBLY {
     )
     ch_gff_stats = ch_gff_stats.mix(MERGE_WITH_REF_ANNOTATION.out.gffcompare_stats)
     ch_versions = ch_versions.mix(MERGE_WITH_REF_ANNOTATION.out.versions)
+
+    MARKDOWN_TRANSCRIPTOME_ANNOTATION (
+        MERGE_WITH_REF_ANNOTATION.out.gtf_Rannot,
+        file("${projectDir}/bin/transcriptome_annotation.Rmd", checkIfExists: true)
+    )
+    ch_versions = ch_versions.mix(MARKDOWN_TRANSCRIPTOME_ANNOTATION.out.versions)
 
     emit:
     gtf        = MERGE_WITH_REF_ANNOTATION.out.gtf        // channel: [ val(meta), [ gtf ] ]

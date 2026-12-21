@@ -15,6 +15,11 @@ process DIFF_PROTEOMICS {
 
     output:
     path "*.RData", emit: results
+    tuple val(meta),
+        path("${search_folder.name}_peptide_results_annotated.RData"),
+        path("${search_folder.name}_proteomics_all_intensities.RData"),
+        path("${search_folder.name}_proteomics_multiDE.RData"),
+        emit: report_results
     path "*_peptide_coords.gtf", emit: peptide_coords_gtf
     path "*_peptide_intensities.tsv", emit: peptide_intensities_tsv
     path "*_peptide_log2FC_*_plus.bw", emit: plus_bw
@@ -62,6 +67,9 @@ process DIFF_PROTEOMICS {
 
     stub:
     """
+    touch "${search_folder.name}_peptide_results_annotated.RData" \
+        "${search_folder.name}_proteomics_all_intensities.RData" \
+        "${search_folder.name}_proteomics_multiDE.RData"
 
     Rscript --vanilla -e '
         library(ORFquant)

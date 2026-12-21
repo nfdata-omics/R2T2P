@@ -1,0 +1,290 @@
+---
+title: "R2T2P RNA and Translation modules - Report on differential transcriptomic analyses"
+author: "Claudia Merli, Roberto Albanese"
+date: "`r format(Sys.time(), '%d/%m/%Y %H:%M')`"
+params:
+  report_inputs: null
+output:
+  html_document:
+    number_sections: true
+    toc: true
+    toc_depth: 3
+    toc_float:
+      collapsed: false
+      smooth_scroll: true
+    anchor_sections:
+      style: icon
+      depth: 3
+    theme: lumen
+  pdf_document:
+    toc: true
+    toc_depth: '3'
+toc-title: Report contents
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+report <- jsonlite::fromJSON(params$report_inputs, simplifyVector = FALSE)
+```
+
+<!--ADDITIONAL CSS AESTHETICS-->
+
+```{=html}
+<style>
+
+.nav-tabs > li > a {
+background-color: #dceef7;
+color: #1f4e6b;
+}
+
+.nav-tabs > li.active > a {
+background-color: #2c7fb8;
+color: white;
+}
+
+.table-scroll {
+width: 100%;
+overflow-x: auto;
+overflow-y: auto;
+}
+
+.table-scroll table {
+width: max-content !important;
+table-layout: auto !important;
+}
+
+.table-scroll th,
+.table-scroll td {
+white-space: nowrap !important;
+padding: 4px 12px !important;
+}
+
+.light-rule {
+border: 0;
+border-top: 1px solid rgba(0, 0, 0, 0.08);
+margin: 1.5em 0;
+}
+
+</style>
+```
+
+::: {.alert style="background-color: #D9EDF7; border-color: #5bc0de; color: #31708F;"}
+**Report summary.** This report describes results from **Regression analyses** predicting changes in **RNA**, **RNA/Ribo** and **Intron/Exon** counts (from RNA-seq) from the R2T2P differential analysis module, differentiating between different mRNA classes in the **RNA-Ribo** or **Intron/Exon** fold change grid.
+:::
+
+```{r packages, echo=FALSE, warning=FALSE, message=FALSE}
+suppressMessages(library("reshape2"))
+suppressMessages(library("ggfortify"))
+suppressMessages(library("ggrepel"))
+suppressMessages(library("RiboseQC"))
+suppressMessages(library("ggplot2"))
+```
+
+## Input FASTQ files and sample metadata
+
+The samplesheet contents are displayed in tabular format below. The samplesheet contains all the provided **FASTQ files**, along with **sample name**, **assay type** and **condition** for each FASTQ file. Assay type can be **`RNA`** or **`Ribo`**.
+
+::: {style="height: 1em;"}
+:::
+
+::: {.table-scroll style="max-height: 250px;"}
+```{r samplesheet, echo = FALSE, message = FALSE, warning = FALSE, results='asis'}
+# Reading sample metadata supplied by the pipeline
+samplesheet <- do.call(rbind, lapply(report$samples, function(sample) {
+  data.frame(sample = sample$sample, assay_type = sample$assay_type,
+             condition = sample$condition, fastq = unlist(sample$fastq, use.names = FALSE))
+}))
+# Displaying the samplesheet contents in tabular format
+knitr::kable(samplesheet, format = "html", table.attr = 'style="font-size: 13px; height:250px; width: 100%; color: black; border-collapse: collapse;" cellpadding="4" border="1"')
+```
+:::
+
+::: {style="height: 0.5em;"}
+:::
+
+::: {style="font-style: italic; font-size: 12px;"}
+↔ ↕ Scroll to view all rows and columns
+:::
+
+
+
+## Random Forest Regression
+
+
+```{r fls_all, echo=FALSE, warning=FALSE, message=FALSE}
+filess_DE <- vapply(report$contrasts, function(contrast) contrast$summary, character(1))
+filess_RF <- vapply(report$contrasts, function(contrast) contrast$rf, character(1))
+filess_GO <- unlist(lapply(report$contrasts, function(contrast) contrast$go), use.names = FALSE)
+files <- c(filess_DE, filess_RF, filess_GO)
+missing <- files[!file.exists(files)]
+if (length(missing)) stop("Missing report inputs: ", paste(missing, collapse = ", "))
+
+has_fold_changes <- function(summary, y_column) {
+  genes <- do.call(rbind, summary$uniq)
+  paired <- which(genes$TPM_RNA > 1 & genes$TPM_Ribo > 1)
+  any(is.finite(genes$RNA_log2FC[paired]) & is.finite(genes[[y_column]][paired]))
+}
+
+read_rf <- function(file) {
+  rf_res <- get(load(file))
+  # The plotting functions require each displayed group to contain a fitted model.
+  rf_res$df_list <- NULL
+  rf_res <- lapply(rf_res, function(groups) groups[lengths(groups) > 0L])
+  rf_res[lengths(rf_res) > 0L]
+}
+```
+
+📂 **Input files:** `r paste("\n",filess_DE, collapse = "\n")`
+
+
+### RNA-seq vs Ribo-seq fold changes on the xy plane {.tabset}
+
+This section presents scatterplots comparing **RNA-seq**, and **Ribo-seq** log2 fold changes visualizing genes in different sections of the xy plane.
+
+```{r riborna, echo=FALSE, warning=FALSE, message=FALSE, results='asis',fig.align='center', fig.width=14, fig.height=7, out.width="100%"}
+
+for (file in filess_DE) {
+  i <- get(load(file))
+  id<-gsub(basename(file),pattern="_multiDE_results_summary.RData",replacement="")
+  cat("\n#### ", id, " {.unnumbered}\n\n", sep = "")
+
+  if (!has_fold_changes(i, "Ribo_log2FC")) {
+    cat("No genes met the data requirements for this RNA-seq and Ribo-seq plot.\n\n")
+    next
+  }
+  rnaribo_scatt <- RiboseQC:::scatterplot_RiboRNAIntronExon(i,reads="uniq")[[2]]
+
+  print(rnaribo_scatt)
+  cat("\n\n")
+}
+```
+
+
+
+### Intron- vs Exon-level fold changes on the xy plane {.tabset}
+
+This section presents scatterplots comparing Intron-level and Exon-level fold changes from **RNA-seq**, visualizing genes in different sections of the xy plane.
+
+```{r intrex, echo=FALSE, warning=FALSE, message=FALSE, results='asis',fig.align='center', fig.width=14, fig.height=7, out.width="100%"}
+
+for (file in filess_DE) {
+  i <- get(load(file))
+  id<-gsub(basename(file),pattern="_multiDE_results_summary.RData",replacement="")
+  cat("\n#### ", id, " {.unnumbered}\n\n", sep = "")
+
+  if (!has_fold_changes(i, "Intron_log2FC")) {
+    cat("No genes met the data requirements for this intron- and exon-level plot.\n\n")
+    next
+  }
+  ie_scatt <- RiboseQC:::scatterplot_RiboRNAIntronExon(i,reads="uniq")[[4]]
+
+  print(ie_scatt)
+  cat("\n\n")
+}
+```
+
+<hr class="light-rule">
+
+### RF Regression performance {.tabset}
+
+Here results from a simple Random Forest Regression (using few sequence features, such as GC content and length) are shown to predict RNA_seq fold changes, Ribo-RNA and Intron-Exon fold changes, dividing genes according to their position on the xy plane, as shown in the previous sections. Error bars show results using cross-validation (n=5 by default), for both train and test (20%) data. Values for Pearson and Spearman correlation are shown, alongside results from the exact same data using L1-regularization (lasso). For more details, please check Jowhar et al, Mol Sys Biol, 2024, https://doi.org/10.1038/s44320-024-00013-0
+
+📂 **Input files:** `r paste("\n",filess_RF, collapse = "\n")`
+
+
+```{r rf_corrs, echo=FALSE, message=FALSE, warning=FALSE, results='asis',fig.align='center', fig.width=14, fig.height=7, out.width="100%"}
+
+for (file in filess_RF) {
+
+  id<-gsub(basename(file),pattern="_multiDE_results_RF.RData",replacement="")
+  cat("\n#### ", id, " {.unnumbered}\n\n", sep = "")
+
+  rf_res <- read_rf(file)
+  if (!length(rf_res)) {
+    cat("No Random Forest models were fitted for this contrast.\n\n")
+    next
+  }
+
+  aa<-RiboseQC:::get_rf_corrs(rf_res)[[1]]
+  print(aa)
+  cat("\n\n")
+
+}
+```
+
+### RF variable importance {.tabset}
+
+Scaled feature importance (using %IncMSE) for top 15 predictive features are reported for each data split. Together with model performance from the previous section, this might help identify relevant features predictive of RNA regulation.
+
+```{r rf_impo, echo=FALSE, message=FALSE, warning=FALSE, results='asis',fig.align='center', fig.width=10, fig.height=6, out.width="100%"}
+
+for (file in filess_RF) {
+  id<-gsub(basename(file),pattern="_multiDE_results_RF.RData",replacement="")
+  cat("\n#### ", id, " {.unnumbered}\n\n", sep = "")
+  rf_res <- read_rf(file)
+  if (!length(rf_res)) {
+    cat("No Random Forest models were fitted for this contrast.\n\n")
+    next
+  }
+
+  aa<-RiboseQC:::get_rf_importance(rf_res)[[1]]
+  print(aa)
+  cat("\n\n")
+
+}
+```
+
+<hr class="light-rule">
+
+
+## GO Enrichment analysis {.tabset}
+
+📂 **Input files:** `r paste("\n",if (length(filess_GO)) filess_GO else "GO enrichment was not requested", collapse = "\n")`
+
+GO Enrichment using **topGO** are shown for each set of regulated genes, dividing between Ribo/RNA concordance, Intron/Exon counts, and Subgene-level regulation for genes harboring a DEXseq-derived regulated exonic bin or junction (in either RNA-seq or Ribo-seq). **BP**=Biological Process, **MF**=Molecular Function, **CC** Cellular Compartment.
+
+```{r goa, echo=FALSE, message=FALSE, warning=FALSE, results='asis',fig.align='center', fig.width=10, fig.height=6, out.width="100%"}
+
+for (file in filess_GO) {
+  id<-gsub(basename(file),pattern="_multiDE_results_summary_GO.RData",replacement="")
+  cat("\n### ", id, "\n\n", sep = "")
+  res_go <- get(load(file)) #load DE
+  if (!length(res_go)) {
+    cat("No GO enrichment results were returned for this contrast.\n\n")
+    next
+  }
+  res_go<-res_go[[1]]
+  res_go$RiboRNAxy<-NULL
+  for(i in names(res_go)){
+    cat("\n#### ", i, "{.tabset}\n\n", sep = "")
+
+    for(j in names(res_go[[i]])){
+      cat("\n##### ", j, "{.tabset}\n\n", sep = "")
+
+      for(jj in names(res_go[[i]][[j]])){
+        cat("\n###### ", jj, " {.tabset}\n\n", sep = "")
+
+        dfgo<-res_go[[i]][[j]][[jj]]
+        if(dim(dfgo)[1]>0){
+          dfgo<-as.data.frame(dfgo[1:min(10,dim(dfgo)[1]), c("GO.ID", "Term", "classicFisher")])
+
+          dfgo$log_p <- -log10(pmax(dfgo$classicFisher, .Machine$double.xmin))
+          dfgo$label <- paste0(dfgo$Term, " (", dfgo$GO.ID, ")")
+
+          gopl<-ggplot(dfgo, aes(x = log_p, y = reorder(label, log_p))) +
+            geom_col(fill = "steelblue") +
+            labs(x = expression(-log[10]("Fisher test p-value")), y = NULL) +
+            theme_minimal()
+          print(gopl)
+        }
+        cat("\n\n")
+
+      }
+      cat("\n\n")
+    }
+    cat("\n\n")
+  }
+  cat("\n\n")
+
+}
+```

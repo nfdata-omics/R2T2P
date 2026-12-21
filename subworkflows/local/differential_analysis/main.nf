@@ -4,12 +4,15 @@
 
 include { MULTI_DE } from '../../../modules/local/multi_de/main'
 include { GET_GO_PACKAGE } from '../../../modules/local/get_go_package/main'
+include { MARKDOWN_DIFFERENTIAL_ANALYSIS } from '../../../modules/local/rmarkdown_differential_analysis/main'
+include { MARKDOWN_RF_GO_ANALYSIS } from '../../../modules/local/rmarkdown_rf_go_analysis/main'
 
 workflow DIFFERENTIAL_ANALYSIS {
     take:
     ch_counts_regions        // channel: [ val(meta), path(counts_regions) ]
     ch_bsgenome              // channel: bsgenome
     ch_gtf_Rannot            // channel: gtf_Rannot
+    ch_samplesheet           // channel: [ val(meta), [ original_fastqs ] ]
 
     main:
     ch_versions = channel.empty()
@@ -89,6 +92,62 @@ workflow DIFFERENTIAL_ANALYSIS {
         org_db_package
     )
     ch_versions = ch_versions.mix(MULTI_DE.out.versions.first())
+
+    // Render the reports once their contrast results are available.
+    if ( params.control_label ) {
+        ch_fastqs_by_library = ch_samplesheet.map { meta, fastqs ->
+            tuple([meta.id, meta.assay_type], fastqs)
+        }
+        ch_counts_by_library = ch_counts_regions.map { meta, counts ->
+            tuple([meta.id, meta.assay_type], meta, counts)
+        }
+        ch_sample_metadata = ch_counts_by_library
+            .join(ch_fastqs_by_library, failOnDuplicate: true, failOnMismatch: true)
+            .map { _key, meta, counts, fastqs ->
+                [
+                    sample: meta.id,
+                    assay_type: meta.assay_type,
+                    condition: meta.condition,
+                    count_file: counts.name,
+                    fastq: fastqs*.toString()
+                ]
+            }
+            .toList()
+            .map { samples -> samples.sort { sample -> "${sample.assay_type}\t${sample.sample}" } }
+
+        ch_result_files = MULTI_DE.out.report_results
+            .toList()
+            .filter { results -> !results.isEmpty() }
+            .map { results ->
+                def ordered = results.sort { result -> result[0].id }
+                def columns = ordered.transpose()
+                tuple(columns[1], columns[2], columns[3], columns[4])
+            }
+
+        MARKDOWN_DIFFERENTIAL_ANALYSIS(
+            ch_result_files,
+            ch_sample_metadata,
+            ch_gtf_Rannot,
+            file("${projectDir}/bin/differential_analysis.Rmd", checkIfExists: true)
+        )
+        ch_versions = ch_versions.mix(MARKDOWN_DIFFERENTIAL_ANALYSIS.out.versions)
+
+        ch_rf_go_results = MULTI_DE.out.rf_go_report_results
+            .toList()
+            .filter { results -> !results.isEmpty() }
+            .map { results ->
+                def ordered = results.sort { result -> result[0].id }
+                tuple(ordered.collect { meta, _files -> meta.id }, ordered.collectMany { _meta, files -> files })
+            }
+
+        MARKDOWN_RF_GO_ANALYSIS(
+            ch_rf_go_results,
+            ch_sample_metadata,
+            params.go_package as boolean,
+            file("${projectDir}/bin/rf_go_analysis.Rmd", checkIfExists: true)
+        )
+        ch_versions = ch_versions.mix(MARKDOWN_RF_GO_ANALYSIS.out.versions)
+    }
 
     emit:
     versions  = ch_versions                         // channel: [ versions.yml ]

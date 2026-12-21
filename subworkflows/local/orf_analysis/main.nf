@@ -5,6 +5,7 @@
 include { MERGE_TO_ORFQUANT  } from '../../../modules/local/merge_to_orfquant/main'
 include { ORFQUANT           } from '../../../modules/local/orfquant/main'
 include { ORFDEX             } from '../../../modules/local/orfdex/main'
+include { MARKDOWN_ORFQUANT_RESULTS } from '../../../modules/local/rmarkdown_orfquant_results/main'
 
 workflow ORF_ANALYSIS {
 
@@ -39,6 +40,12 @@ workflow ORF_ANALYSIS {
         ch_gtf_Rannot
     )
     ch_versions = ch_versions.mix(ORFQUANT.out.versions)
+
+    MARKDOWN_ORFQUANT_RESULTS (
+        ORFQUANT.out.final_results,
+        file("${projectDir}/bin/orfquant_results.Rmd", checkIfExists: true)
+    )
+    ch_versions = ch_versions.mix(MARKDOWN_ORFQUANT_RESULTS.out.versions)
 
     if ( params.control_label ) {
         // Filter to conditions that are not the control, extract unique condition names,

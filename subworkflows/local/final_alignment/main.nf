@@ -8,6 +8,7 @@ include { SAMTOOLS_INDEX                     } from '../../../modules/nf-core/sa
 include { BAM_STATS_SAMTOOLS                 } from '../../../subworkflows/nf-core/bam_stats_samtools/main'
 include { RIBOSEQC as RIBOSEQC_RNA           } from '../../../modules/local/riboseqc/main'
 include { RIBOSEQC as RIBOSEQC_RIBO          } from '../../../modules/local/riboseqc/main'
+include { MARKDOWN_RIBOSEQC_REPORT          } from '../../../modules/local/rmarkdown_riboseqc_report/main'
 include { UCSC_BEDGRAPHTOBIGWIG              } from '../../../modules/nf-core/ucsc/bedgraphtobigwig/main'
 
     workflow FINAL_ALIGNMENT {
@@ -86,6 +87,23 @@ include { UCSC_BEDGRAPHTOBIGWIG              } from '../../../modules/nf-core/uc
         ch_gtf_Rannot
     )
     ch_versions = ch_versions.mix(RIBOSEQC_RIBO.out.versions.first())
+
+    // Require one report input for each Ribo-seq library processed by Ribo-seQC.
+    ch_riboseqc_report = RIBOSEQC_RIBO.out.counts_regions
+        .join(RIBOSEQC_RIBO.out.bam_results_riboseqc, failOnDuplicate: true, failOnMismatch: true)
+        .toList()
+        .filter { results -> !results.isEmpty() }
+        .map { results ->
+            def ordered = results.sort { result -> result[0].id }
+            def samples = ordered.collect { meta, _counts, qc -> [id: meta.id, file: qc.name] }
+            tuple(samples, ordered.collect { _meta, _counts, qc -> qc })
+        }
+
+    MARKDOWN_RIBOSEQC_REPORT(
+        ch_riboseqc_report,
+        file("${projectDir}/bin/riboseqc_report.Rmd", checkIfExists: true)
+    )
+    ch_versions = ch_versions.mix(MARKDOWN_RIBOSEQC_REPORT.out.versions)
 
     //
     // Convert bedGraph to bigWig

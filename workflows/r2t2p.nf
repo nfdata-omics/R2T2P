@@ -177,9 +177,10 @@ workflow R2T2P {
     // Differential expression analysis
     //
     DIFFERENTIAL_ANALYSIS (
-        FINAL_ALIGNMENT.out.counts_regions,                             // Ribo-seQC-processed alignment files
+        FINAL_ALIGNMENT.out.counts_regions,                            // Ribo-seQC-processed alignment files
         PREPARE_REF.out.bsgenome,                                       // bsgenome for Ribo-seQC
-        ch_final_gtf_Rannot                                             // gtf R-object for Ribo-seQC
+        ch_final_gtf_Rannot,                                            // gtf R-object for Ribo-seQC
+        ch_samplesheet
     )
     ch_versions = ch_versions.mix(DIFFERENTIAL_ANALYSIS.out.versions)
 
