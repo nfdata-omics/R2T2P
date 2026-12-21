@@ -2,7 +2,7 @@ process MARKDOWN_ORFQUANT_RESULTS {
     tag "${meta.id}"
     label 'process_single'
 
-    container "docker.io/nfdata/riboseqc:v2.2.0-patched"
+    container "docker.io/nfdata/riboseqc:v2.3.0-patched"
 
     input:
     tuple val(meta), path(orfquant_results)

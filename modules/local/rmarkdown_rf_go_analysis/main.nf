@@ -1,7 +1,7 @@
 process MARKDOWN_RF_GO_ANALYSIS {
     label 'process_single'
 
-    container "docker.io/nfdata/riboseqc:v2.2.0-patched"
+    container "docker.io/nfdata/riboseqc:v2.3.0-patched"
 
     input:
     tuple val(contrast_ids), path(result_files, arity: '2..*')

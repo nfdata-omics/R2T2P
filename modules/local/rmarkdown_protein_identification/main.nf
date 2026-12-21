@@ -1,7 +1,7 @@
 process MARKDOWN_PROTEIN_IDENTIFICATION {
     label 'process_single'
 
-    container "docker.io/nfdata/riboseqc:rmarkdown-test"
+    container "docker.io/nfdata/riboseqc:v2.3.0-patched"
 
     input:
     tuple path(custom_results), path(reference_results), path(combined_results)

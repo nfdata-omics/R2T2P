@@ -2,7 +2,7 @@ process MARKDOWN_TRANSCRIPTOME_ANNOTATION {
     tag "${gtf_Rannot.name}"
     label 'process_single'
 
-    container "docker.io/nfdata/riboseqc:v2.2.0-patched"
+    container "docker.io/nfdata/riboseqc:v2.3.0-patched"
 
     input:
     path gtf_Rannot
