@@ -20,9 +20,6 @@ process RIBOSEQC {
     tuple val(meta), path("*.bam_P_sites_calcs"), emit: bam_p_sites_calcs, optional: true
     path "versions.yml", emit: versions
 
-    when:
-    task.ext.when == null || task.ext.when
-
     script:
     def args = task.ext.args ?: ''
     """

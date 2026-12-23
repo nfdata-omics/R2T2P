@@ -11,9 +11,6 @@ process PHILOSOPHER {
     tuple val(meta), path("*.fasta.fas"), emit: fasta_with_decoys_and_contam
     path "versions.yml", emit: versions
 
-    when:
-    task.ext.when == null || task.ext.when
-
     script:
     """
     PHILO_EXE="/fragpipe_bin/fragpipe-24.0/fragpipe-24.0/tools/Philosopher/philosopher-v5.1.3-RC9"

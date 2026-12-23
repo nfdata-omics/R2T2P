@@ -15,9 +15,6 @@ process CREATE_PROTEIN_DB_WRITE_DB {
     path "combined_database.fasta", emit: annot_and_orfquant_prot_fasta
     path "versions.yml",            emit: versions
 
-    when:
-    task.ext.when == null || task.ext.when
-
     script:
     """
     export R_LIBS_USER=\$PWD/R-user-lib

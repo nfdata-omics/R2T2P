@@ -11,9 +11,6 @@ process CREATE_PROTEIN_DB_REPLACE_NAMES {
     tuple val(meta), path("decoys-contam-*.fasta.fas"), emit: fasta_with_decoys_and_contam
     path "versions.yml", emit: versions
 
-    when:
-    task.ext.when == null || task.ext.when
-
     script:
     """
     export R_LIBS_USER=\$PWD/R-user-lib

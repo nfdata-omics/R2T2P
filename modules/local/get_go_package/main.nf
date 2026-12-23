@@ -11,9 +11,6 @@ process GET_GO_PACKAGE {
     path "${org_db}", emit: org_db_package
     path "versions.yml", emit: versions
 
-    when:
-    task.ext.when == null || task.ext.when
-
     script:
     """
     export R_LIBS_USER=\$PWD

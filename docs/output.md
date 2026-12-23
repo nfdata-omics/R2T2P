@@ -206,6 +206,8 @@ The [final alignment](#final-alignment) is performed by providing the aligner _S
 
 ### Analysis reports
 
+`--skip_markdown` skips all HTML reports listed below. The underlying analyses, MultiQC and Nextflow execution reports are unaffected.
+
 `reports/`
 
 - `RNA_Module_Transcriptome_Annotation.html`: Summary of the assembled transcriptome annotation, generated when transcript discovery produces an annotation

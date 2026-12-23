@@ -26,9 +26,6 @@ process DIFF_PROTEOMICS {
     path "*_peptide_log2FC_*_minus.bw", emit: minus_bw
     path "versions.yml", emit: versions
 
-    when:
-    task.ext.when == null || task.ext.when
-
     script:
     def args = task.ext.args ?: ''
     def annotation_files = data_type == 'DDA_TMT' && tmt_annotation_files

@@ -74,7 +74,7 @@ workflow DIFFERENTIAL_ANALYSIS {
     //
     // Get the org.db package name if GO analysis is requested
     //
-    if ( params.go_package ) {
+    if ( params.input && params.go_package ) {
         GET_GO_PACKAGE ( params.go_package )
         org_db_package = GET_GO_PACKAGE.out.org_db_package.collect()
     } else {
@@ -94,7 +94,7 @@ workflow DIFFERENTIAL_ANALYSIS {
     ch_versions = ch_versions.mix(MULTI_DE.out.versions.first())
 
     // Render the reports once their contrast results are available.
-    if ( params.control_label ) {
+    if ( params.control_label && !params.skip_markdown ) {
         ch_fastqs_by_library = ch_samplesheet.map { meta, fastqs ->
             tuple([meta.id, meta.assay_type], fastqs)
         }

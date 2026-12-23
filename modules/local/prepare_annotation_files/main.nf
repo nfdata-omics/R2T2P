@@ -13,9 +13,6 @@ process PREPARE_ANNOTATION_FILES {
     tuple val(meta), path("BSgenome.any.species.GRCh38/"), emit: bsgenome
     path "versions.yml", emit: versions
 
-    when:
-    task.ext.when == null || task.ext.when
-
     script:
     """
     export R_LIBS_USER=\$PWD

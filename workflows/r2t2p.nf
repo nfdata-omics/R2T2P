@@ -34,6 +34,8 @@ workflow R2T2P {
     ch_gtf         // value channel: path(gtf)
     ch_star_index  // value channel: path(star_index)
     ch_user_gtf    // value channel: path(user_gtf)
+    ch_reference_db // value channel: supplied reference proteins
+    ch_custom_db    // value channel: supplied custom proteins
     ch_fragpipe_workflow // value channel: path(fragpipe_workflow)
     ch_tools_folder // value channel: path(tools_folder)
     ch_diann_folder // value channel: path(diann_folder)
@@ -133,11 +135,11 @@ workflow R2T2P {
     ch_final_gtf = TRANSCRIPTOME_ASSEMBLY.out.gtf
         .map { _meta, file -> file }
         .toList()
-        .map { [files: it] }
+        .map { files -> [files: files] }
         .combine(
             PREPARE_REF.out.gtf
                 .toList()
-                .map { [files: it] }
+                .map { files -> [files: files] }
         )
         .map { assembled, reference ->
             assembled.files ?: reference.files
@@ -146,11 +148,11 @@ workflow R2T2P {
 
     ch_final_gtf_Rannot = TRANSCRIPTOME_ASSEMBLY.out.gtf_Rannot
         .toList()
-        .map { [files: it] }
+        .map { files -> [files: files] }
         .combine(
             PREPARE_REF.out.gtf_Rannot
                 .toList()
-                .map { [files: it] }
+                .map { files -> [files: files] }
         )
         .map { assembled, reference ->
             (assembled.files ?: reference.files)[0]
@@ -201,7 +203,11 @@ workflow R2T2P {
     PROTEOMICS (
         PREPARE_REF.out.bsgenome,
         ch_final_gtf_Rannot,
-        ORF_ANALYSIS.out.orfquant_fasta,
+        ORF_ANALYSIS.out.orfquant_fasta
+            .combine(ch_fragpipe_manifest)
+            .map { meta, fasta, _manifest -> [meta, fasta] },
+        ch_reference_db,
+        ch_custom_db,
         ch_fragpipe_workflow,
         ch_tools_folder,
         ch_diann_folder,

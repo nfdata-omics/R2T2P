@@ -88,22 +88,24 @@ include { UCSC_BEDGRAPHTOBIGWIG              } from '../../../modules/nf-core/uc
     )
     ch_versions = ch_versions.mix(RIBOSEQC_RIBO.out.versions.first())
 
-    // Require one report input for each Ribo-seq library processed by Ribo-seQC.
-    ch_riboseqc_report = RIBOSEQC_RIBO.out.counts_regions
-        .join(RIBOSEQC_RIBO.out.bam_results_riboseqc, failOnDuplicate: true, failOnMismatch: true)
-        .toList()
-        .filter { results -> !results.isEmpty() }
-        .map { results ->
-            def ordered = results.sort { result -> result[0].id }
-            def samples = ordered.collect { meta, _counts, qc -> [id: meta.id, file: qc.name] }
-            tuple(samples, ordered.collect { _meta, _counts, qc -> qc })
-        }
+    if ( !params.skip_markdown ) {
+        // Require one report input for each Ribo-seq library processed by Ribo-seQC.
+        ch_riboseqc_report = RIBOSEQC_RIBO.out.counts_regions
+            .join(RIBOSEQC_RIBO.out.bam_results_riboseqc, failOnDuplicate: true, failOnMismatch: true)
+            .toList()
+            .filter { results -> !results.isEmpty() }
+            .map { results ->
+                def ordered = results.sort { result -> result[0].id }
+                def samples = ordered.collect { meta, _counts, qc -> [id: meta.id, file: qc.name] }
+                tuple(samples, ordered.collect { _meta, _counts, qc -> qc })
+            }
 
-    MARKDOWN_RIBOSEQC_REPORT(
-        ch_riboseqc_report,
-        file("${projectDir}/bin/riboseqc_report.Rmd", checkIfExists: true)
-    )
-    ch_versions = ch_versions.mix(MARKDOWN_RIBOSEQC_REPORT.out.versions)
+        MARKDOWN_RIBOSEQC_REPORT(
+            ch_riboseqc_report,
+            file("${projectDir}/bin/riboseqc_report.Rmd", checkIfExists: true)
+        )
+        ch_versions = ch_versions.mix(MARKDOWN_RIBOSEQC_REPORT.out.versions)
+    }
 
     //
     // Convert bedGraph to bigWig
@@ -128,7 +130,6 @@ include { UCSC_BEDGRAPHTOBIGWIG              } from '../../../modules/nf-core/uc
         .set { ch_final_bam_aligned }
 
     SAMTOOLS_INDEX ( ch_final_bam_aligned )
-    ch_versions = ch_versions.mix( SAMTOOLS_INDEX.out.versions.first() )
 
     ch_final_bam_aligned
         .join(SAMTOOLS_INDEX.out.bai, by: [0], remainder: true)

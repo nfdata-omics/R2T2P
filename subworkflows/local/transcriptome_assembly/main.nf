@@ -66,7 +66,6 @@ workflow TRANSCRIPTOME_ASSEMBLY {
         [],
         false
     )
-    ch_versions = ch_versions.mix(FILTER_UNDEFINED_STRAND.out.versions)
 
     if ( params.user_provided_annotation ) {
         // If the user provided an annotation GTF, merge StringTie GTF with it
@@ -90,11 +89,13 @@ workflow TRANSCRIPTOME_ASSEMBLY {
     ch_gff_stats = ch_gff_stats.mix(MERGE_WITH_REF_ANNOTATION.out.gffcompare_stats)
     ch_versions = ch_versions.mix(MERGE_WITH_REF_ANNOTATION.out.versions)
 
-    MARKDOWN_TRANSCRIPTOME_ANNOTATION (
-        MERGE_WITH_REF_ANNOTATION.out.gtf_Rannot,
-        file("${projectDir}/bin/transcriptome_annotation.Rmd", checkIfExists: true)
-    )
-    ch_versions = ch_versions.mix(MARKDOWN_TRANSCRIPTOME_ANNOTATION.out.versions)
+    if ( !params.skip_markdown ) {
+        MARKDOWN_TRANSCRIPTOME_ANNOTATION (
+            MERGE_WITH_REF_ANNOTATION.out.gtf_Rannot,
+            file("${projectDir}/bin/transcriptome_annotation.Rmd", checkIfExists: true)
+        )
+        ch_versions = ch_versions.mix(MARKDOWN_TRANSCRIPTOME_ANNOTATION.out.versions)
+    }
 
     emit:
     gtf        = MERGE_WITH_REF_ANNOTATION.out.gtf        // channel: [ val(meta), [ gtf ] ]

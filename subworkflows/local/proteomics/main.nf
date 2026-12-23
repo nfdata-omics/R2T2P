@@ -3,6 +3,7 @@
 //
 
 include { CREATE_PROTEIN_DB_WRITE_DB      } from '../../../modules/local/create_protein_db_write_db/main'
+include { CREATE_PROTEIN_DB_COMBINE       } from '../../../modules/local/create_protein_db_combine/main'
 include { PHILOSOPHER                     } from '../../../modules/local/philosopher/main'
 include { CREATE_PROTEIN_DB_REPLACE_NAMES } from '../../../modules/local/create_protein_db_replace_names/main'
 include { FRAGPIPE                        } from '../../../modules/local/fragpipe/main'
@@ -16,6 +17,8 @@ workflow PROTEOMICS {
     ch_bsgenome              // channel: bsgenome
     ch_gtf_Rannot            // channel: gtf_Rannot (ref or product of R module, depending)
     ch_orfquant_fasta        // channel: fasta with proteins sequences from ORFquant
+    ch_reference_db          // value channel: supplied reference FASTA in proteomics-only mode
+    ch_custom_db             // value channel: supplied custom FASTA in proteomics-only mode
     workflow_file            // value channel: path to fragpipe workflow file
     ch_tools_folder          // value channel: folder with the external tools for fragpipe
     ch_diann_folder          // value channel: folder with the diann installation for fragpipe
@@ -51,24 +54,19 @@ workflow PROTEOMICS {
         .first()
         .set { ch_data_type }
 
-    // skip proteomics workflow if no fragpipe manifest is provided
-    if ( params.fragpipe_manifest == null ) {
-        ch_protein_dbs = channel.empty()
-    } else {
-        ch_protein_dbs = ch_orfquant_fasta
-    }
+    CREATE_PROTEIN_DB_WRITE_DB(ch_bsgenome, ch_gtf_Rannot, ch_orfquant_fasta)
+    CREATE_PROTEIN_DB_COMBINE(ch_reference_db, ch_custom_db)
+    ch_versions = ch_versions.mix(CREATE_PROTEIN_DB_WRITE_DB.out.versions, CREATE_PROTEIN_DB_COMBINE.out.versions)
 
-    CREATE_PROTEIN_DB_WRITE_DB (
-        ch_bsgenome,
-        ch_gtf_Rannot,
-        ch_protein_dbs
-    )
-    ch_versions = ch_versions.mix(CREATE_PROTEIN_DB_WRITE_DB.out.versions)
-
-    CREATE_PROTEIN_DB_WRITE_DB.out.annot_prot_fasta.map{ file -> [["id": file.baseName], file] }
-        .concat( CREATE_PROTEIN_DB_WRITE_DB.out.orfquant_prot_fasta.map{ file -> [["id": file.baseName], file] }  )
-        .concat( CREATE_PROTEIN_DB_WRITE_DB.out.annot_and_orfquant_prot_fasta.map{ file -> [["id": file.baseName], file] }  )
-        .set{ ch_protein_dbs }
+    ch_protein_dbs = CREATE_PROTEIN_DB_WRITE_DB.out.annot_prot_fasta
+        .mix(
+            CREATE_PROTEIN_DB_WRITE_DB.out.orfquant_prot_fasta,
+            CREATE_PROTEIN_DB_WRITE_DB.out.annot_and_orfquant_prot_fasta,
+            CREATE_PROTEIN_DB_COMBINE.out.ref_fasta,
+            CREATE_PROTEIN_DB_COMBINE.out.custom_fasta,
+            CREATE_PROTEIN_DB_COMBINE.out.combined_fasta
+        )
+        .map { fasta -> [[id: fasta.baseName], fasta] }
 
     PHILOSOPHER (
         ch_protein_dbs
@@ -115,35 +113,37 @@ workflow PROTEOMICS {
     )
     ch_versions = ch_versions.mix(DIFF_PROTEOMICS.out.versions.first())
 
-    ch_protein_reports = DIFF_PROTEOMICS.out.report_results
-        .toList()
-        .filter { results -> !results.isEmpty() }
-        .map { results ->
-            def databases = ['custom_database', 'ref_database', 'combined_database']
-            def by_database = results.groupBy { result -> result[0].id }
-            if (by_database.keySet() != databases.toSet() || by_database.any { _id, matches -> matches.size() != 1 }) {
-                def observed = results.collect { result -> result[0].id }.join(', ')
-                error("The protein reports require exactly one result per database: ${databases.join(', ')}. Received: ${observed}")
+    if ( !params.skip_markdown ) {
+        ch_protein_reports = DIFF_PROTEOMICS.out.report_results
+            .toList()
+            .filter { results -> !results.isEmpty() }
+            .map { results ->
+                def databases = ['custom_database', 'ref_database', 'combined_database']
+                def by_database = results.groupBy { result -> result[0].id }
+                if (by_database.keySet() != databases.toSet() || by_database.any { _id, matches -> matches.size() != 1 }) {
+                    def observed = results.collect { result -> result[0].id }.join(', ')
+                    error("The protein reports require exactly one result per database: ${databases.join(', ')}. Received: ${observed}")
+                }
+                by_database.collectEntries { id, matches -> [id, matches[0]] }
             }
-            by_database.collectEntries { id, matches -> [id, matches[0]] }
-        }
-        .multiMap { results ->
-            identification: tuple(results.custom_database[1], results.ref_database[1], results.combined_database[1])
-            differential: tuple(results.custom_database[2], results.ref_database[2], results.combined_database[2],
-                                results.combined_database[3], results.combined_database[1])
-        }
+            .multiMap { results ->
+                identification: tuple(results.custom_database[1], results.ref_database[1], results.combined_database[1])
+                differential: tuple(results.custom_database[2], results.ref_database[2], results.combined_database[2],
+                                    results.combined_database[3], results.combined_database[1])
+            }
 
-    MARKDOWN_PROTEIN_IDENTIFICATION(
-        ch_protein_reports.identification,
-        file("${projectDir}/bin/protein_identification_results.Rmd", checkIfExists: true)
-    )
-    ch_versions = ch_versions.mix(MARKDOWN_PROTEIN_IDENTIFICATION.out.versions)
+        MARKDOWN_PROTEIN_IDENTIFICATION(
+            ch_protein_reports.identification,
+            file("${projectDir}/bin/protein_identification_results.Rmd", checkIfExists: true)
+        )
+        ch_versions = ch_versions.mix(MARKDOWN_PROTEIN_IDENTIFICATION.out.versions)
 
-    MARKDOWN_PROTEIN_DIFFERENTIAL(
-        ch_protein_reports.differential,
-        file("${projectDir}/bin/protein_differential_analysis.Rmd", checkIfExists: true)
-    )
-    ch_versions = ch_versions.mix(MARKDOWN_PROTEIN_DIFFERENTIAL.out.versions)
+        MARKDOWN_PROTEIN_DIFFERENTIAL(
+            ch_protein_reports.differential,
+            file("${projectDir}/bin/protein_differential_analysis.Rmd", checkIfExists: true)
+        )
+        ch_versions = ch_versions.mix(MARKDOWN_PROTEIN_DIFFERENTIAL.out.versions)
+    }
 
     emit:
     versions   = ch_versions                              // channel: [ versions.yml ]
