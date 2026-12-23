@@ -19,9 +19,6 @@ process FRAGPIPE {
     tuple val(meta), path("*.workflow"), emit: workflow_file
     path "versions.yml", emit: versions
 
-    when:
-    task.ext.when == null || task.ext.when
-
     script:
     """
     # prepare fragpipe workflow file with the correct database path

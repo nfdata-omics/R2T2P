@@ -11,9 +11,6 @@ process MERGE_TO_ORFQUANT {
     tuple val(meta), path("*.RData"), emit: combined_for_orfquant
     path "versions.yml", emit: versions
 
-    when:
-    task.ext.when == null || task.ext.when
-
     script:
     def r_files = bam_for_orfquant.collect { file -> "\"${file}\"" }.join(", ")
     """

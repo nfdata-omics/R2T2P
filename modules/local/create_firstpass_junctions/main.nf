@@ -13,9 +13,6 @@ process CREATE_FIRSTPASS_JUNCTIONS {
     tuple val(meta), path("firstpass_junctions.txt"), emit: pass1_junctions
     path "versions.yml", emit: versions
 
-    when:
-    task.ext.when == null || task.ext.when
-
     script:
     """
     export R_LIBS_USER=\$PWD/R-user-lib

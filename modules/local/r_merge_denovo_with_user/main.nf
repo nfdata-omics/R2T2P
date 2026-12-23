@@ -14,9 +14,6 @@ process R_MERGE_DENOVO_WITH_USER {
     path "gene_ID_pairs.tsv", emit: gene_id_pairs
     path "versions.yml", emit: versions
 
-    when:
-    task.ext.when == null || task.ext.when
-
     script:
     """
     export R_LIBS_USER=\$PWD/R-user-lib

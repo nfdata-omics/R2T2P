@@ -14,9 +14,6 @@ process CREATE_PROTEIN_DB_COMBINE {
     path "combined_database.fasta", emit: combined_fasta
     path "versions.yml",            emit: versions
 
-    when:
-    task.ext.when == null || task.ext.when
-
     script:
     """
     cp --reflink=auto -- reference_input.fasta ref_database.fasta

@@ -14,9 +14,6 @@ process R_MERGE_DENOVO_WITH_REF {
     path "combined_annotations_Rannot", emit: gtf_Rannot
     path "versions.yml", emit: versions
 
-    when:
-    task.ext.when == null || task.ext.when
-
     script:
     """
     export R_LIBS_USER=\$PWD/R-user-lib

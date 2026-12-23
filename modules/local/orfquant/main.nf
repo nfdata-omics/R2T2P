@@ -16,9 +16,6 @@ process ORFQUANT {
     tuple val(meta), path("*_tmp_ORFquant_results"),    emit: tmp_results
     path "versions.yml", emit: versions
 
-    when:
-    task.ext.when == null || task.ext.when
-
     script:
     def args = task.ext.args ?: ''
     """
