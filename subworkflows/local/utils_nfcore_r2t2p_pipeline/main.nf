@@ -205,7 +205,7 @@ def validateInputParameters() {
         if (params.control_label) {
             def conditions = samplesheetToList(params.input, "${projectDir}/assets/schema_input.json")
                 .collect { meta, _fastq_1, _fastq_2 -> meta.condition }
-                .findAll { it }
+                .findAll { condition -> condition }
                 .unique()
                 .sort()
 
@@ -271,7 +271,7 @@ def validateFragpipeManifest() {
         if (!line.trim()) {
             errors << "row ${row_number}: empty rows are not allowed"
         } else {
-            def columns = line.split('\\t', -1).collect { it.trim() }
+            def columns = line.split('\\t', -1).collect { column -> column.trim() }
 
             if (columns.size() != 4) {
                 errors << "row ${row_number}: expected 4 tab-delimited columns (path, experiment_name, bioreplicate, data_type), found ${columns.size()}"

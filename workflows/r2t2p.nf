@@ -135,11 +135,11 @@ workflow R2T2P {
     ch_final_gtf = TRANSCRIPTOME_ASSEMBLY.out.gtf
         .map { _meta, file -> file }
         .toList()
-        .map { [files: it] }
+        .map { files -> [files: files] }
         .combine(
             PREPARE_REF.out.gtf
                 .toList()
-                .map { [files: it] }
+                .map { files -> [files: files] }
         )
         .map { assembled, reference ->
             assembled.files ?: reference.files
@@ -148,11 +148,11 @@ workflow R2T2P {
 
     ch_final_gtf_Rannot = TRANSCRIPTOME_ASSEMBLY.out.gtf_Rannot
         .toList()
-        .map { [files: it] }
+        .map { files -> [files: files] }
         .combine(
             PREPARE_REF.out.gtf_Rannot
                 .toList()
-                .map { [files: it] }
+                .map { files -> [files: files] }
         )
         .map { assembled, reference ->
             (assembled.files ?: reference.files)[0]
