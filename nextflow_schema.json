@@ -41,6 +41,12 @@
                     "help_text": "Use the reference annotation directly for the final alignment instead of discovering and assembling transcripts from RNA-seq reads.",
                     "fa_icon": "fas fa-forward"
                 },
+                "skip_markdown": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Skip all R Markdown analysis reports without affecting the underlying analyses, MultiQC or Nextflow execution reports.",
+                    "fa_icon": "fas fa-forward"
+                },
                 "email": {
                     "type": "string",
                     "description": "Email address for completion summary.",

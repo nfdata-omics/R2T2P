@@ -94,7 +94,7 @@ workflow DIFFERENTIAL_ANALYSIS {
     ch_versions = ch_versions.mix(MULTI_DE.out.versions.first())
 
     // Render the reports once their contrast results are available.
-    if ( params.control_label ) {
+    if ( params.control_label && !params.skip_markdown ) {
         ch_fastqs_by_library = ch_samplesheet.map { meta, fastqs ->
             tuple([meta.id, meta.assay_type], fastqs)
         }

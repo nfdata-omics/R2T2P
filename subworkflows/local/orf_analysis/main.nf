@@ -41,11 +41,13 @@ workflow ORF_ANALYSIS {
     )
     ch_versions = ch_versions.mix(ORFQUANT.out.versions)
 
-    MARKDOWN_ORFQUANT_RESULTS (
-        ORFQUANT.out.final_results,
-        file("${projectDir}/bin/orfquant_results.Rmd", checkIfExists: true)
-    )
-    ch_versions = ch_versions.mix(MARKDOWN_ORFQUANT_RESULTS.out.versions)
+    if ( !params.skip_markdown ) {
+        MARKDOWN_ORFQUANT_RESULTS (
+            ORFQUANT.out.final_results,
+            file("${projectDir}/bin/orfquant_results.Rmd", checkIfExists: true)
+        )
+        ch_versions = ch_versions.mix(MARKDOWN_ORFQUANT_RESULTS.out.versions)
+    }
 
     if ( params.control_label ) {
         // Filter to conditions that are not the control, extract unique condition names,

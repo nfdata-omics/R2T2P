@@ -81,6 +81,8 @@ nextflow run nfdata-omics/r2t2p \
 
 This will launch the pipeline with the `docker` configuration profile. See below for more information about profiles.
 
+Add `--skip_markdown` to skip all [R Markdown analysis reports](output.md#analysis-reports). By default, the pipeline generates each report when its inputs are available.
+
 Note that the pipeline will create the following files in your working directory:
 
 ```bash
