@@ -93,7 +93,7 @@ workflow PIPELINE_INITIALISATION {
     //
 
     channel
-        .fromList(samplesheetToList(input, "${projectDir}/assets/schema_input.json"))
+        .fromList(input ? samplesheetToList(input, "${projectDir}/assets/schema_input.json") : [])
         .map {
             meta, fastq_1, fastq_2 ->
                 if (!fastq_2) {
@@ -176,28 +176,43 @@ workflow PIPELINE_COMPLETION {
 // Check and validate pipeline parameters
 //
 def validateInputParameters() {
-    genomeExistsError()
+    if (!params.input) {
+        if (!params.fragpipe_manifest || !params.reference_protein_db || !params.custom_protein_db) {
+            error("Provide --input or, for proteomics only, --fragpipe_manifest, --reference_protein_db and --custom_protein_db together.")
+        }
+        if (params.control_label) {
+            error("--control_label requires an RNA/Ribo samplesheet (--input).")
+        }
+        if (params.proteomics_control_label) {
+            error("Differential proteomics is not yet available for proteomics-only runs. Omit --proteomics_control_label.")
+        }
+    } else {
+        if (params.reference_protein_db || params.custom_protein_db) {
+            error("--reference_protein_db and --custom_protein_db cannot be used with --input.")
+        }
+        genomeExistsError()
 
-    // gtf should be provided
-    if (!params.gtf) {
-        error("Please check input parameters -> GTF file was not provided. Please provide one.")
-    }
+        // gtf should be provided
+        if (!params.gtf) {
+            error("Please check input parameters -> GTF file was not provided. Please provide one.")
+        }
 
-    if (params.skip_transcript_discovery && params.user_provided_annotation) {
-        log.warn("The --user_provided_annotation parameter will not be used because --skip_transcript_discovery is enabled.")
-    }
+        if (params.skip_transcript_discovery && params.user_provided_annotation) {
+            log.warn("The --user_provided_annotation parameter will not be used because --skip_transcript_discovery is enabled.")
+        }
 
-    // The requested control must be represented in the samplesheet before DE analyses are built.
-    if (params.control_label) {
-        def conditions = samplesheetToList(params.input, "${projectDir}/assets/schema_input.json")
-            .collect { meta, _fastq_1, _fastq_2 -> meta.condition }
-            .findAll { it }
-            .unique()
-            .sort()
+        // The requested control must be represented in the samplesheet before DE analyses are built.
+        if (params.control_label) {
+            def conditions = samplesheetToList(params.input, "${projectDir}/assets/schema_input.json")
+                .collect { meta, _fastq_1, _fastq_2 -> meta.condition }
+                .findAll { it }
+                .unique()
+                .sort()
 
-        if (!conditions.contains(params.control_label)) {
-            def available_conditions = conditions ? conditions.join(', ') : '(none)'
-            error("Please check input parameters -> --control_label '${params.control_label}' does not match any condition in the input samplesheet. Available conditions: ${available_conditions}")
+            if (!conditions.contains(params.control_label)) {
+                def available_conditions = conditions ? conditions.join(', ') : '(none)'
+                error("Please check input parameters -> --control_label '${params.control_label}' does not match any condition in the input samplesheet. Available conditions: ${available_conditions}")
+            }
         }
     }
 
@@ -374,8 +389,9 @@ def toolCitationText() {
     // TODO nf-core: Optionally add in-text citation tools to this list.
     // Can use ternary operators to dynamically construct based conditions, e.g. params["run_xyz"] ? "Tool (Foo et al. 2023)" : "",
     // Uncomment function in methodsDescriptionText to render in MultiQC report
-    def citation_text = [
-            "Tools used in the workflow included:",
+    def citation_text = ["Tools used in the workflow included:"]
+    if (params.input) {
+        citation_text += [
             "fq,",
             "FastQC (Andrews 2010),",
             "STAR (Dobin et al. 2013),",
@@ -388,6 +404,9 @@ def toolCitationText() {
             "DESeq2 (Love et al. 2014),",
             "DEXSeq (Anders et al. 2012),",
             "ORFquant (Calviello et al. 2020; Harnett et al. 2021),",
+        ]
+    }
+    citation_text += [
             "MSFragger (Kong et al. 2017),",
             "Philosopher (da Veiga Leprevost et al. 2020),",
             "IonQuant (Yu et al. 2021),",
@@ -395,16 +414,18 @@ def toolCitationText() {
             "DIA-NN (Demichev et al. 2020),",
             "FragPipe DIA and TMT workflows (Yu et al. 2023; Chang et al. 2026),",
             "and MultiQC (Ewels et al. 2016)."
-        ].join(' ').trim()
+        ]
 
-    return citation_text
+    return citation_text.join(' ')
 }
 
 def toolBibliographyText() {
     // TODO nf-core: Optionally add bibliographic entries to this list.
     // Can use ternary operators to dynamically construct based conditions, e.g. params["run_xyz"] ? "<li>Author (2023) Pub name, Journal, DOI</li>" : "",
     // Uncomment function in methodsDescriptionText to render in MultiQC report
-    def reference_text = [
+    def reference_text = []
+    if (params.input) {
+        reference_text += [
             "<li>St. Jude Rust Labs. fq: FASTQ parser and linter. URL: <a href=\"https://github.com/stjude-rust-labs/fq\">https://github.com/stjude-rust-labs/fq</a></li>",
             "<li>Andrews, S. (2010). FastQC: A Quality Control Tool for High Throughput Sequence Data. URL: <a href=\"https://www.bioinformatics.babraham.ac.uk/projects/fastqc/\">https://www.bioinformatics.babraham.ac.uk/projects/fastqc/</a></li>",
             "<li>Dobin, A., Davis, C. A., Schlesinger, F., Drenkow, J., Zaleski, C., Jha, S., Batut, P., Chaisson, M., & Gingeras, T. R. (2013). STAR: ultrafast universal RNA-seq aligner. Bioinformatics, 29(1), 15-21. doi: <a href=\"https://doi.org/10.1093/bioinformatics/bts635\">10.1093/bioinformatics/bts635</a></li>",
@@ -418,6 +439,9 @@ def toolBibliographyText() {
             "<li>Anders, S., Reyes, A., & Huber, W. (2012). Detecting differential usage of exons from RNA-seq data. Genome Research, 22(10), 2008-2017. doi: <a href=\"https://doi.org/10.1101/gr.133744.111\">10.1101/gr.133744.111</a></li>",
             "<li>Calviello, L., Hirsekorn, A., & Ohler, U. (2020). Quantification of translation uncovers the functions of the alternative transcriptome. Nature Structural & Molecular Biology, 27(8), 717-725. doi: <a href=\"https://doi.org/10.1038/s41594-020-0450-4\">10.1038/s41594-020-0450-4</a></li>",
             "<li>Harnett, D., Meerdink, E., Calviello, L., Sydow, D., & Ohler, U. (2021). Genome-Wide Analysis of Actively Translated Open Reading Frames Using RiboTaper/ORFquant. Methods in Molecular Biology, 2252, 331-346. doi: <a href=\"https://doi.org/10.1007/978-1-0716-1150-0_16\">10.1007/978-1-0716-1150-0_16</a></li>",
+        ]
+    }
+    reference_text += [
             "<li>Kong, A. T., Leprevost, F. V., Avtonomov, D. M., Mellacheruvu, D., & Nesvizhskii, A. I. (2017). MSFragger: ultrafast and comprehensive peptide identification in mass spectrometry-based proteomics. Nature Methods, 14(5), 513-520. doi: <a href=\"https://doi.org/10.1038/nmeth.4256\">10.1038/nmeth.4256</a></li>",
             "<li>da Veiga Leprevost, F., Haynes, S. E., Avtonomov, D. M., Chang, H. Y., Shanmugam, A. K., Mellacheruvu, D., Kong, A. T., & Nesvizhskii, A. I. (2020). Philosopher: a versatile toolkit for shotgun proteomics data analysis. Nature Methods, 17(9), 869-870. doi: <a href=\"https://doi.org/10.1038/s41592-020-0912-y\">10.1038/s41592-020-0912-y</a></li>",
             "<li>Yu, F., Haynes, S. E., & Nesvizhskii, A. I. (2021). IonQuant Enables Accurate and Sensitive Label-Free Quantification With FDR-Controlled Match-Between-Runs. Molecular & Cellular Proteomics, 20, 100077. doi: <a href=\"https://doi.org/10.1016/j.mcpro.2021.100077\">10.1016/j.mcpro.2021.100077</a></li>",
@@ -425,9 +449,9 @@ def toolBibliographyText() {
             "<li>Demichev, V., Messner, C. B., Vernardis, S. I., Lilley, K. S., & Ralser, M. (2020). DIA-NN: neural networks and interference correction enable deep proteome coverage in high throughput. Nature Methods, 17(1), 41-44. doi: <a href=\"https://doi.org/10.1038/s41592-019-0638-x\">10.1038/s41592-019-0638-x</a></li>",
             "<li>Yu, F., Teo, G. C., Kong, A. T., Fröhlich, K., Li, G. X., Demichev, V., & Nesvizhskii, A. I. (2023). Analysis of DIA proteomics data using MSFragger-DIA and FragPipe computational platform. Nature Communications, 14, 4154. doi: <a href=\"https://doi.org/10.1038/s41467-023-39869-5\">10.1038/s41467-023-39869-5</a></li>",
             "<li>Chang, H. Y., Deng, Y., Li, R., Avtonomov, D., Wen, B., Haynes, S. E., da Veiga Leprevost, F., Zhang, B., Yu, F., & Nesvizhskii, A. I. (2026). Analysis of isobaric quantitative proteomic data using TMT-Integrator and FragPipe computational platform. Nature Communications. doi: <a href=\"https://doi.org/10.1038/s41467-026-70118-7\">10.1038/s41467-026-70118-7</a></li>"
-        ].join(' ').trim()
+        ]
 
-    return reference_text
+    return reference_text.join(' ')
 }
 
 def methodsDescriptionText(mqc_methods_yaml) {

@@ -10,7 +10,7 @@
             "type": "object",
             "fa_icon": "fas fa-terminal",
             "description": "Define where the pipeline should find input data and save output data.",
-            "required": ["input", "outdir"],
+            "required": ["outdir"],
             "properties": {
                 "input": {
                     "type": "string",
@@ -19,7 +19,7 @@
                     "schema": "assets/schema_input.json",
                     "mimetype": "text/csv",
                     "pattern": "^\\S+\\.csv$",
-                    "description": "Path to comma-separated file containing information about the samples in the experiment.",
+                    "description": "RNA/Ribo samplesheet. Required unless running proteomics only.",
                     "help_text": "You will need to create a design file with information about the samples in your experiment before running the pipeline. Use this parameter to specify its location. It has to be a comma-separated file with 3 columns, and a header row.",
                     "fa_icon": "fas fa-file-csv"
                 },
@@ -71,9 +71,25 @@
             "description": "Input options for running the Fragpipe proteomics tool",
             "default": "",
             "properties": {
+                "reference_protein_db": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "Uncompressed reference protein FASTA (--reference_protein_db). Required for proteomics only and incompatible with --input.",
+                    "help_text": "Provide both protein databases with --fragpipe_manifest and omit --input. The first whitespace-delimited identifier in each header must be unique across both files.",
+                    "fa_icon": "fas fa-file"
+                },
+                "custom_protein_db": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "Uncompressed custom protein FASTA (--custom_protein_db). Required for proteomics only and incompatible with --input.",
+                    "help_text": "Provide both protein databases with --fragpipe_manifest and omit --input. The first whitespace-delimited identifier in each header must be unique across both files.",
+                    "fa_icon": "fas fa-file"
+                },
                 "proteomics_control_label": {
                     "type": "string",
-                    "description": "Control condition label for proteomics differential analysis. Leave unset to skip this step.",
+                    "description": "Control condition label for proteomics differential analysis with RNA/Ribo input. Leave unset to skip this step.",
                     "help_text": "For DDA_LFQ and DIA runs, use an experiment_name from the FragPipe manifest. For DDA_TMT runs, use a non-NA sample label from the TMT annotation file before the automatically appended experiment suffix (labels starting with Reference are excluded). For example, control_rep1 becomes control_rep1_exp_a, so the control label is control_rep1. All other conditions are compared against this label. This parameter is independent of control_label, which controls multiDE.",
                     "fa_icon": "fas fa-retweet"
                 },

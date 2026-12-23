@@ -3,6 +3,7 @@
 //
 
 include { CREATE_PROTEIN_DB_WRITE_DB      } from '../../../modules/local/create_protein_db_write_db/main'
+include { CREATE_PROTEIN_DB_COMBINE       } from '../../../modules/local/create_protein_db_combine/main'
 include { PHILOSOPHER                     } from '../../../modules/local/philosopher/main'
 include { CREATE_PROTEIN_DB_REPLACE_NAMES } from '../../../modules/local/create_protein_db_replace_names/main'
 include { FRAGPIPE                        } from '../../../modules/local/fragpipe/main'
@@ -16,6 +17,8 @@ workflow PROTEOMICS {
     ch_bsgenome              // channel: bsgenome
     ch_gtf_Rannot            // channel: gtf_Rannot (ref or product of R module, depending)
     ch_orfquant_fasta        // channel: fasta with proteins sequences from ORFquant
+    ch_reference_db          // value channel: supplied reference FASTA in proteomics-only mode
+    ch_custom_db             // value channel: supplied custom FASTA in proteomics-only mode
     workflow_file            // value channel: path to fragpipe workflow file
     ch_tools_folder          // value channel: folder with the external tools for fragpipe
     ch_diann_folder          // value channel: folder with the diann installation for fragpipe
@@ -51,24 +54,19 @@ workflow PROTEOMICS {
         .first()
         .set { ch_data_type }
 
-    // skip proteomics workflow if no fragpipe manifest is provided
-    if ( params.fragpipe_manifest == null ) {
-        ch_protein_dbs = channel.empty()
-    } else {
-        ch_protein_dbs = ch_orfquant_fasta
-    }
+    CREATE_PROTEIN_DB_WRITE_DB(ch_bsgenome, ch_gtf_Rannot, ch_orfquant_fasta)
+    CREATE_PROTEIN_DB_COMBINE(ch_reference_db, ch_custom_db)
+    ch_versions = ch_versions.mix(CREATE_PROTEIN_DB_WRITE_DB.out.versions, CREATE_PROTEIN_DB_COMBINE.out.versions)
 
-    CREATE_PROTEIN_DB_WRITE_DB (
-        ch_bsgenome,
-        ch_gtf_Rannot,
-        ch_protein_dbs
-    )
-    ch_versions = ch_versions.mix(CREATE_PROTEIN_DB_WRITE_DB.out.versions)
-
-    CREATE_PROTEIN_DB_WRITE_DB.out.annot_prot_fasta.map{ file -> [["id": file.baseName], file] }
-        .concat( CREATE_PROTEIN_DB_WRITE_DB.out.orfquant_prot_fasta.map{ file -> [["id": file.baseName], file] }  )
-        .concat( CREATE_PROTEIN_DB_WRITE_DB.out.annot_and_orfquant_prot_fasta.map{ file -> [["id": file.baseName], file] }  )
-        .set{ ch_protein_dbs }
+    ch_protein_dbs = CREATE_PROTEIN_DB_WRITE_DB.out.annot_prot_fasta
+        .mix(
+            CREATE_PROTEIN_DB_WRITE_DB.out.orfquant_prot_fasta,
+            CREATE_PROTEIN_DB_WRITE_DB.out.annot_and_orfquant_prot_fasta,
+            CREATE_PROTEIN_DB_COMBINE.out.ref_fasta,
+            CREATE_PROTEIN_DB_COMBINE.out.custom_fasta,
+            CREATE_PROTEIN_DB_COMBINE.out.combined_fasta
+        )
+        .map { fasta -> [[id: fasta.baseName], fasta] }
 
     PHILOSOPHER (
         ch_protein_dbs

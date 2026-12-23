@@ -129,9 +129,9 @@ This sets StringTie to one CPU and can increase the runtime of transcriptome ass
 
 ## Optional proteomics setup
 
-The Protein module is optional. It is enabled only when `--fragpipe_manifest` is provided. When proteomics is
-enabled, R2T2P builds protein databases from the reference annotation and ORFquant results, adds decoys and
-contaminants with Philosopher, and runs FragPipe searches against the generated databases.
+Providing `--fragpipe_manifest` enables proteomics. With `--input`, R2T2P builds protein databases from the
+reference annotation and ORFquant results. For proteomics alone, supply both databases as described below.
+In both modes, Philosopher adds decoys and contaminants before the three FragPipe searches.
 
 Due to licensing restrictions, some FragPipe companion tools cannot be redistributed inside the pipeline
 container. Before running the Protein module, download the required tools manually and make them available to the
@@ -193,6 +193,34 @@ nextflow run nfdata-omics/r2t2p \
     --fragpipe_diann_folder /path/to/diann \
     -profile docker
 ```
+
+### Proteomics-only runs
+
+Omit `--input`, the genome and the annotation. Supply the reference and custom target proteins as two
+uncompressed FASTA files, along with the same FragPipe inputs and tools as above.
+
+```bash
+nextflow run nfdata-omics/r2t2p \
+    --outdir ./results \
+    --reference_protein_db ./reference.fasta \
+    --custom_protein_db ./custom.fasta \
+    --fragpipe_manifest ./proteomics_manifest.tsv \
+    --fragpipe_workflow ./fragpipe.workflow \
+    --fragpipe_tools_folder /path/to/tools \
+    --fragpipe_diann_folder /path/to/diann \
+    -profile docker
+```
+
+Example FASTA entries for either file (IDs must be unique across both files)
+
+```fasta
+>PROT_001 Example protein A
+MALWMRLLPLLALLALWGPDPAAA
+>PROT_002 Example protein B
+MVLSPADKTNVKAAWGKVGAHAGEY
+```
+
+### FragPipe manifest
 
 The FragPipe manifest is a tab-delimited file with no header row. Each row corresponds to one LC-MS/MS run and
 must contain four columns in this order:

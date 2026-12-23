@@ -45,10 +45,12 @@ workflow NFDATAOMICS_R2T2P {
     main:
 
     // Define channels for reference files and other input files
-    ch_fasta       = params.fasta      ? channel.value(file(params.fasta, checkIfExists: true))      : channel.empty()
-    ch_gtf         = params.gtf        ? channel.value(file(params.gtf, checkIfExists: true))        : channel.empty()
-    ch_star_index  = params.star_index ? channel.value(file(params.star_index, checkIfExists: true)) : channel.empty()
-    ch_user_gtf    = params.user_provided_annotation ? channel.value(file(params.user_provided_annotation, checkIfExists: true)) : channel.empty()
+    ch_fasta       = params.input && params.fasta      ? channel.value(file(params.fasta, checkIfExists: true))      : channel.empty()
+    ch_gtf         = params.input && params.gtf        ? channel.value(file(params.gtf, checkIfExists: true))        : channel.empty()
+    ch_star_index  = params.input && params.star_index ? channel.value(file(params.star_index, checkIfExists: true)) : channel.empty()
+    ch_user_gtf    = params.input && params.user_provided_annotation ? channel.value(file(params.user_provided_annotation, checkIfExists: true)) : channel.empty()
+    ch_reference_db = params.reference_protein_db ? channel.value(file(params.reference_protein_db, checkIfExists: true)) : channel.empty()
+    ch_custom_db = params.custom_protein_db ? channel.value(file(params.custom_protein_db, checkIfExists: true)) : channel.empty()
     ch_fragpipe_workflow = params.fragpipe_workflow ? channel.value(file(params.fragpipe_workflow, checkIfExists: true)) : channel.empty()
     ch_tools_folder = params.fragpipe_tools_folder ? channel.value(file(params.fragpipe_tools_folder, checkIfExists: true)) : channel.empty()
     ch_diann_folder = params.fragpipe_diann_folder ? channel.value(file(params.fragpipe_diann_folder, checkIfExists: true)) : channel.empty()
@@ -64,6 +66,8 @@ workflow NFDATAOMICS_R2T2P {
         ch_gtf,
         ch_star_index,
         ch_user_gtf,
+        ch_reference_db,
+        ch_custom_db,
         ch_fragpipe_workflow,
         ch_tools_folder,
         ch_diann_folder,

@@ -74,7 +74,7 @@ workflow DIFFERENTIAL_ANALYSIS {
     //
     // Get the org.db package name if GO analysis is requested
     //
-    if ( params.go_package ) {
+    if ( params.input && params.go_package ) {
         GET_GO_PACKAGE ( params.go_package )
         org_db_package = GET_GO_PACKAGE.out.org_db_package.collect()
     } else {
