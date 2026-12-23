@@ -130,7 +130,6 @@ include { UCSC_BEDGRAPHTOBIGWIG              } from '../../../modules/nf-core/uc
         .set { ch_final_bam_aligned }
 
     SAMTOOLS_INDEX ( ch_final_bam_aligned )
-    ch_versions = ch_versions.mix( SAMTOOLS_INDEX.out.versions.first() )
 
     ch_final_bam_aligned
         .join(SAMTOOLS_INDEX.out.bai, by: [0], remainder: true)

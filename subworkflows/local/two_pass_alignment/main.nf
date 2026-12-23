@@ -49,7 +49,6 @@ workflow TWO_PASS_ALIGNMENT {
     //
 
     FIRST_SAMTOOLS_INDEX ( STAR_FIRST_ALIGN.out.bam_sorted_aligned )
-    ch_versions = ch_versions.mix(FIRST_SAMTOOLS_INDEX.out.versions.first())
 
     STAR_FIRST_ALIGN.out.bam_sorted_aligned
         .join(FIRST_SAMTOOLS_INDEX.out.bai, by: [0], remainder: true)
@@ -124,7 +123,6 @@ workflow TWO_PASS_ALIGNMENT {
     //
 
     SECOND_SAMTOOLS_INDEX ( STAR_WITH_NOVEL_JUNCT.out.bam_sorted_aligned )
-    ch_versions = ch_versions.mix( SECOND_SAMTOOLS_INDEX.out.versions.first() )
 
     STAR_WITH_NOVEL_JUNCT.out.bam_sorted_aligned
         .join(SECOND_SAMTOOLS_INDEX.out.bai, by: [0], remainder: true)

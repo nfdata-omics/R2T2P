@@ -23,7 +23,6 @@ workflow MERGE_WITH_REF_ANNOTATION {
         [[], [], []], // no fasta
         ch_ref_gtf.map { gtf -> [ [:], gtf ] }
     )
-    ch_versions = ch_versions.mix(GFFCOMPARE.out.versions)
 
     // Keep only transcripts with strand defined (column 7 ≠ “.”)
     FILTER_UNDEFINED_STRAND (
@@ -31,7 +30,6 @@ workflow MERGE_WITH_REF_ANNOTATION {
         [],
         false
     )
-    ch_versions = ch_versions.mix(FILTER_UNDEFINED_STRAND.out.versions)
 
     // Combine denovo with reference GTF via an R script
     R_MERGE_DENOVO_WITH_REF (

@@ -66,7 +66,6 @@ workflow TRANSCRIPTOME_ASSEMBLY {
         [],
         false
     )
-    ch_versions = ch_versions.mix(FILTER_UNDEFINED_STRAND.out.versions)
 
     if ( params.user_provided_annotation ) {
         // If the user provided an annotation GTF, merge StringTie GTF with it

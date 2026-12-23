@@ -27,7 +27,6 @@ workflow PREPARE_REF {
     if (params.gtf?.endsWith('.gz')) {
         GUNZIP_GTF( gtf.map { file -> [ [:], file ] } )
         ch_gtf      = GUNZIP_GTF.out.gunzip.map { _meta, file -> file }
-        ch_versions = ch_versions.mix(GUNZIP_GTF.out.versions)
     } else {
         ch_gtf = gtf
     }
@@ -36,7 +35,6 @@ workflow PREPARE_REF {
     if (params.fasta?.endsWith('.gz')) {
         GUNZIP_FASTA( fasta.map { file -> [ [:], file ] } )
         ch_fasta    = GUNZIP_FASTA.out.gunzip.map { _meta, file -> file }
-        ch_versions = ch_versions.mix(GUNZIP_FASTA.out.versions)
     } else {
         ch_fasta = fasta
     }
@@ -56,7 +54,6 @@ workflow PREPARE_REF {
         if (params.star_index.endsWith('.tar.gz')) {
             UNTAR_STAR_INDEX( star_index.map { file -> [ [:], file ] } )
             ch_star_index = UNTAR_STAR_INDEX.out.untar.map { _meta, file -> file }
-            ch_versions   = ch_versions.mix(UNTAR_STAR_INDEX.out.versions)
         } else {
             ch_star_index = star_index
         }

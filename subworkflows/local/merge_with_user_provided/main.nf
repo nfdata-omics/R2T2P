@@ -21,7 +21,6 @@ workflow MERGE_WITH_USER_PROVIDED {
         [[], [], []], // no fasta
         ch_merged_gtf.map { _meta, gtf -> [ [:], gtf ] }
     )
-    ch_versions = ch_versions.mix(GFFCOMPARE.out.versions)
 
     // Keep only transcripts with strand defined (column 7 ≠ “.”)
     FILTER_UNDEFINED_STRAND (
@@ -29,7 +28,6 @@ workflow MERGE_WITH_USER_PROVIDED {
         [],
         false
     )
-    ch_versions = ch_versions.mix(FILTER_UNDEFINED_STRAND.out.versions)
 
     // Merge StringTie GTF and user annotation GTF via an R script
     R_MERGE_DENOVO_WITH_USER (
